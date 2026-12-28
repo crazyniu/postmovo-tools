@@ -1,0 +1,62 @@
+{
+  "name": "@postmovo/sdk",
+  "version": "1.2.0",
+  "description": "Official TypeScript SDK for the PostMovo API. Create publications, manage renditions, upload media, and track publishing jobs.",
+  "keywords": [
+    "postmovo",
+    "publishing",
+    "scheduling",
+    "sdk",
+    "social-media"
+  ],
+  "homepage": "https://postmovo.com",
+  "license": "MIT",
+  "author": {
+    "name": "PostMovo",
+    "url": "https://postmovo.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crazyniu/postmovo.git",
+    "directory": "packages/sdk"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "bun run build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

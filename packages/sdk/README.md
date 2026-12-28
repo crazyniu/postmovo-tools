@@ -1,0 +1,199 @@
+# @postmovo/sdk
+
+Official TypeScript SDK for the [PostMovo](https://postmovo.com) API. Create posts, manage per-account variants, upload media, and track publishing jobs from Node 20+, Bun, or Cloudflare Workers. Zero runtime dependencies: only `fetch` is used.
+
+```ts
+import { PostMovo } from "@postmovo/sdk";
+
+const postmovo = new PostMovo({
+  baseUrl: "https://api.postmovo.com",
+  token: process.env.POSTMOVO_TOKEN,
+  workspaceId: process.env.POSTMOVO_WORKSPACE_ID,
+});
+
+const draft = await postmovo.posts.create({
+  workspace_id: postmovo.workspaceId(),
+  title: "Launch day",
+  content_profile: "short_text",
+  source_text: "We just shipped our TypeScript SDK.",
+  social_account_ids: ["acc_..."],
+});
+
+await postmovo.posts.validate(draft.id, { throwOnInvalid: true });
+const action = await postmovo.posts.publishNow(draft.id, draft.revision);
+if (action.job_id) await postmovo.jobs.wait(action.job_id);
+const done = await postmovo.posts.wait(draft.id);
+console.log(done.status); // published
+```
+
+## Install
+
+```bash
+npm install @postmovo/sdk
+```
+
+Create an API key in PostMovo under **API keys** and pass it as `token`, or set `POSTMOVO_TOKEN`. Override the instance with `baseUrl` or `POSTMOVO_URL`. The default workspace comes from `workspaceId`, `POSTMOVO_WORKSPACE_ID`, or `POSTMOVO_WORKSPACE` (shared with the PostMovo CLI).
+
+## Posts
+
+A post holds the shared text, media and time; a variant is its version for one account. Request fields such as `renditions` and `publication_id` mirror the HTTP API and keep their names.
+
+```ts
+// Destination-specific text plus provider settings for one account.
+const options = await postmovo.accounts.destinationOptions("acc_...");
+console.dir(options, { depth: null });
+
+await postmovo.posts.upsertVariants(draft.id, draft.revision, [
+  {
+    social_account_id: "acc_...",
+    body: "We just shipped our TypeScript SDK. Try it:",
+    settings: { url: "https://postmovo.com" },
+  },
+]);
+
+// Lifecycle actions all take the revision you last saw, so stale
+// automation fails with a conflict instead of clobbering edits.
+await postmovo.posts.publishNow(draft.id, draft.revision);
+await postmovo.posts.cancel(draft.id, draft.revision);
+await postmovo.posts.retryFailed(draft.id);
+const events = await postmovo.posts.events(draft.id);
+```
+
+## Media
+
+`upload()` hides the three-step session flow: reserve the row, PUT the bytes to the storage target, then complete. Bytes go to external storage targets without the API token.
+
+```ts
+const asset = await postmovo.media.upload({
+  workspaceId: "ws_...",
+  file: new Uint8Array(await Bun.file("cover.png").arrayBuffer()),
+  filename: "cover.png",
+  mimeType: "image/png",
+  altText: "Launch cover art",
+});
+```
+
+## Tracked links
+
+Destinations are kept exactly as given, and no post changes when you create a link. Repeat the same request ID and links to retry safely.
+
+```ts
+const [link] = await postmovo.links.create("ws_...", "launch-2027", [
+  { destination: "https://postmovo.com/?utm_campaign=launch", title: "Launch" },
+]);
+const qrDataUrl = await postmovo.links.qr("ws_...", link.id, "svg");
+const report = await postmovo.links.report("ws_...", { link_id: link.id, days: 7 });
+```
+
+## Accounts, channel groups, jobs
+
+```ts
+const accounts = await postmovo.accounts.list("ws_...");
+const options = await postmovo.accounts.destinationOptions("acc_...");
+const sets = await postmovo.socialSets.list("ws_...");
+const failedJobs = await postmovo.jobs.list({
+  workspace_id: "ws_...",
+  status: "failed",
+});
+```
+
+Post responses expose `creation_source`. Records created through this package use `sdk`.
+
+## Errors
+
+```ts
+import { PostMovo, PostMovoError } from "@postmovo/sdk";
+
+try {
+  await postmovo.posts.schedule(id, revision);
+} catch (error) {
+  if (error instanceof PostMovoError && error.code === "conflict") {
+    // Someone edited the post; re-read it and retry.
+  }
+}
+```
+
+Every error carries a `disposition` automation can switch on (`never` |
+`after-delay` | `after-reconnect` | `reconcile-first`). `reconcile-first`
+means the request may have executed: re-read state before retrying, never
+blind-retry. `toJSON()` serializes the code, status, disposition, and
+details.
+
+| Code               | HTTP      | Disposition       | Retry?                                  |
+| ------------------ | --------- | ----------------- | --------------------------------------- |
+| `missing_config`   | —         | `never`           | no, set token/workspace                 |
+| `unauthorized`     | 401       | `after-reconnect` | no, reconnect first                     |
+| `payment_required` | 402       | `never`           | no, choose or change the plan           |
+| `forbidden`        | 403       | `never`           | no                                      |
+| `not_found`        | 404       | `never`           | no                                      |
+| `conflict`         | 409       | `never`           | no, re-read first                       |
+| `validation`       | 400 / 422 | `never`           | no, fix the input                       |
+| `rate_limited`     | 429       | `after-delay`     | yes (`retryAfterMs`)                    |
+| `server`           | 5xx       | `after-delay`     | GET retries once; mutations never retry |
+| `ambiguous`        | —         | `reconcile-first` | no, reconcile first                     |
+| `timeout`          | —         | `after-delay`     | caller decides                          |
+| `network`          | —         | `after-delay`     | caller decides                          |
+
+## Outcomes
+
+Variants are the per-destination truth. `describeVariant` maps one
+variant to an exhaustive outcome: `published` requires the provider
+native id, a `published` row without one (or a `failed` row with no error
+detail) reports `unknown` with a `reconcile-first` disposition.
+`summarizePost` derives one aggregate (`pending` | `complete` |
+`partial`); partial success is first-class, so mixed results never read
+as `published`. A post where every variant failed also reports
+`partial`: the counts (`published`, `failed`, `pending`, `unknown`)
+distinguish it from mixed results.
+
+```ts
+import { describeVariant, summarizePost } from "@postmovo/sdk";
+
+const summary = summarizePost(post);
+if (summary.status === "partial") {
+  for (const outcome of summary.outcomes) {
+    console.log(outcome.state, outcome.disposition);
+  }
+}
+```
+
+## Testing
+
+`@postmovo/sdk/testing` ships a deterministic mock of the automation
+surface: no network, fixed ids and timestamps, and one scenario string
+plus an `advance()` latch for async pipelines. The subpath is separate
+from the root import so production bundles never carry it.
+
+```ts
+import { MockPostMovo } from "@postmovo/sdk/testing";
+
+const mock = new MockPostMovo("processing-then-success");
+const draft = await mock.posts.create({
+  workspace_id: "ws_...",
+  title: "Launch",
+  content_profile: "short_text",
+  source_text: "We shipped.",
+  social_account_ids: ["acc_..."],
+});
+await mock.posts.publishNow(draft.id, draft.revision);
+mock.advance(); // complete pending provider work without timers
+const done = await mock.posts.wait(draft.id);
+```
+
+Scenarios: `immediate-success`, `processing-then-success`,
+`mixed-success-failure`, `rate-limited`, `reconnect-required`,
+`ambiguous-accept`. `history()` records every operation with a sequence
+number; `reset()` clears state and counters.
+
+## Automation surface
+
+| Surface            | Use when                                                |
+| ------------------ | ------------------------------------------------------- |
+| **SDK** (this pkg) | CI jobs, scripts, and agents calling PostMovo over HTTP |
+| **CLI**            | Terminal publishing and login via `postmovo`            |
+| **MCP**            | Agentic tools inside a running PostMovo instance        |
+| **n8n**            | Visual workflows with `@postmovo/n8n-nodes-postmovo`    |
+
+## License
+
+MIT. See [LICENSE](./LICENSE).

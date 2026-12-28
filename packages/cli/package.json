@@ -1,0 +1,62 @@
+{
+  "name": "postmovo",
+  "version": "1.2.1",
+  "description": "Install and run the PostMovo CLI and MCP proxy from npm. Downloads verified release binaries from postmovo.com.",
+  "keywords": [
+    "cli",
+    "mcp",
+    "postmovo",
+    "publishing",
+    "social-media"
+  ],
+  "homepage": "https://postmovo.com/docs/automate/cli",
+  "license": "MIT",
+  "author": {
+    "name": "PostMovo",
+    "url": "https://postmovo.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crazyniu/postmovo.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "postmovo": "./bin/postmovo.js",
+    "postmovo-mcp": "./bin/postmovo-mcp.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "bun run build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "postmovo": {
+    "releaseTag": "cli-v1.2.1"
+  }
+}
