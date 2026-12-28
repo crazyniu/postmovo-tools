@@ -1,6 +1,6 @@
 {
   "name": "@postmovo/n8n-nodes-postmovo",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "description": "Official n8n community node for PostMovo publishing automation.",
   "keywords": [
     "n8n",
@@ -18,7 +18,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/crazyniu/postmovo.git",
+    "url": "git+https://github.com/crazyniu/postmovo-tools.git",
     "directory": "packages/n8n-nodes-openpost"
   },
   "files": [

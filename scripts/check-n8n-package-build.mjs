@@ -15,7 +15,7 @@ const manifest = JSON.parse(readFileSync(path.join(packageRoot, "package.json"),
 
 assert.equal(manifest.name, "@postmovo/n8n-nodes-postmovo");
 assert.match(manifest.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u);
-assert.equal(manifest.repository.url, "git+https://github.com/crazyniu/postmovo.git");
+assert.equal(manifest.repository.url, "git+https://github.com/crazyniu/postmovo-tools.git");
 assert.equal(manifest.dependencies, undefined);
 assert.deepEqual(Object.keys(manifest.peerDependencies), ["n8n-workflow"]);
 assert.ok(manifest.files.includes("examples"));
