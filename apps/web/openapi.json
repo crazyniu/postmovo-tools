@@ -32386,13 +32386,13 @@
 						}
 					},
 					{
-						"description": "End of the range (ISO 8601), at most six weeks after the start",
+						"description": "End of the range (ISO 8601), at most two months after the start",
 						"explode": false,
 						"in": "query",
 						"name": "to",
 						"required": true,
 						"schema": {
-							"description": "End of the range (ISO 8601), at most six weeks after the start",
+							"description": "End of the range (ISO 8601), at most two months after the start",
 							"type": "string"
 						}
 					},
