@@ -1,0 +1,18 @@
+{
+  "name": "postmovo-tools",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "check": "bun run check:contract && bun run check:packages && bun run check:contents",
+    "check:contract": "bun scripts/generate-selected-automation-contract.mjs --check",
+    "check:packages": "for d in sdk cli n8n-nodes-openpost; do (cd packages/$d && bun run check && bun run test && bun run build) || exit 1; done; cd packages/n8n-nodes-openpost && bun run lint",
+    "check:contents": "node scripts/check-npm-package-build.mjs && node scripts/check-n8n-package-build.mjs"
+  },
+  "devDependencies": {
+    "oxfmt": "0.61.0"
+  },
+  "packageManager": "bun@1.4.4"
+}

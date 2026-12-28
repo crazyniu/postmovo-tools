@@ -1,0 +1,116 @@
+name: Release packages
+
+# Publishes the command-line tool, the SDK and the n8n node. The version in each
+# package.json decides: when main names a version that is not out yet, this builds
+# and publishes it.
+#
+# npm accepts this workflow as the packages' trusted publisher, so there is no
+# npm token. A new package needs its first version published by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/*/package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-packages
+  cancel-in-progress: false
+
+jobs:
+  cli:
+    name: Command-line downloads
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the release
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version packages/cli/package.json)
+          tag=$(jq -r .postmovo.releaseTag packages/cli/package.json)
+          test "$tag" = "cli-v$version"
+          exists=false
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" >/dev/null 2>&1; then exists=true; fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "exists=$exists"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.pin.outputs.exists == 'false'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: apps/cli/go.mod
+          cache: false
+      - if: steps.pin.outputs.exists == 'false'
+        name: Test and build
+        env:
+          VERSION: ${{ steps.pin.outputs.version }}
+        run: |
+          (cd apps/cli && go test -count=1 ./...)
+          scripts/build-cli-release.sh "$VERSION" "$RUNNER_TEMP/cli"
+          test "$("$RUNNER_TEMP/cli/postmovo-linux-amd64" --version)" = "postmovo $VERSION"
+      - if: steps.pin.outputs.exists == 'false'
+        name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pin.outputs.tag }}
+          VERSION: ${{ steps.pin.outputs.version }}
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP"/cli/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PostMovo CLI $VERSION" \
+            --notes "Install: https://postmovo.com/docs/automate/cli"
+
+  npm:
+    name: npm packages
+    needs: cli
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.19.0"
+      - run: bun install --frozen-lockfile
+      # The npm package loads the tool from postmovo.com, which takes it from the release above.
+      - name: Wait until the site has the new downloads
+        run: |
+          version=$(jq -r .version packages/cli/package.json)
+          tag=$(jq -r .postmovo.releaseTag packages/cli/package.json)
+          if curl -fsS -o /dev/null "https://registry.npmjs.org/postmovo/$version" 2>/dev/null; then exit 0; fi
+          for _ in $(seq 1 90); do
+            if curl -fsS -m 10 -o /dev/null "https://postmovo.com/downloads/$tag/postmovo-linux-amd64.sha256" 2>/dev/null; then exit 0; fi
+            sleep 30
+          done
+          echo "::error::postmovo.com does not have $tag. Start this workflow again when it does."
+          exit 1
+      - name: Publish new versions
+        run: |
+          for directory in packages/cli packages/sdk packages/n8n-nodes-openpost; do
+            name=$(jq -r .name "$directory/package.json")
+            version=$(jq -r .version "$directory/package.json")
+            status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")
+            case "$status" in
+              200) echo "$name $version is already published." ;;
+              404) (cd "$directory" && npm publish) ;;
+              *) echo "::error::npm answered $status for $name $version."; exit 1 ;;
+            esac
+          done
