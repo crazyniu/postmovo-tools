@@ -293,7 +293,7 @@ func importPost(cmd *cobra.Command, client *api.Client, workspaceID string, row 
 	}
 	row.PostID, row.Status = post.ID, "draft"
 	if len(row.TagIDs) > 0 {
-		if err := setTags(cmd, client, workspaceID, "publications", post.ID, row.TagIDs); err != nil {
+		if err := setPostTags(cmd, client, workspaceID, post.ID, row.TagIDs); err != nil {
 			return fmt.Errorf("draft saved, but not tagged: %w", err)
 		}
 	}

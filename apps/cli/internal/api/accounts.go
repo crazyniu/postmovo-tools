@@ -45,8 +45,8 @@ func (c *Client) UpdateAccount(ctx context.Context, accountID string, in UpdateA
 	return doJSON[SocialAccount](ctx, c, http.MethodPatch, "/api/v1/accounts/"+url.PathEscape(accountID), in)
 }
 
-// DisconnectAccount removes a connected account. The server refuses with 409
-// when no other account uses the same sign-in; then the sign-in goes too.
+// DisconnectAccount removes a connected account. A server from before December
+// 2026 refuses with 409 when no other account uses the same sign-in.
 func (c *Client) DisconnectAccount(ctx context.Context, accountID string) error {
 	path := "/api/v1/accounts/" + url.PathEscape(accountID)
 	err := c.DeleteJSON(ctx, path, nil)

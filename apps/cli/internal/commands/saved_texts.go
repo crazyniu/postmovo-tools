@@ -158,7 +158,7 @@ type feed struct {
 }
 
 func newFeedCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "feed", Short: "Follow websites and read their articles for post ideas"}
+	cmd := &cobra.Command{Use: "feed", Short: "Follow websites and read their articles"}
 	cmd.AddCommand(newFeedListCmd(), newFeedItemsCmd(), newFeedAddCmd(), newFeedRefreshCmd(),
 		newWorkspaceDeleteCmd("delete <feed-id>", "Stop following a feed", "feed", "feeds", nil))
 	return cmd

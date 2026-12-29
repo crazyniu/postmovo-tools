@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,11 +18,11 @@ func TestImportChecksEveryExistingMediaIDBeforeWriting(t *testing.T) {
 		"POST /publications": `{"id":"post-1","revision":1}`,
 	})
 	file := filepath.Join(t.TempDir(), "posts.csv")
-	if err := os.WriteFile(file, []byte("text,media\nFirst,\nSecond,missing-id\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("text,media\nFirst,known\nSecond,missing-id\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, dry := range []bool{true, false} {
-		server.writes = nil
+		server.reads, server.writes = nil, nil
 		args := []string{"--yes", "post", "import", file}
 		if dry {
 			args = append(args, "--dry-run")
@@ -30,6 +31,18 @@ func TestImportChecksEveryExistingMediaIDBeforeWriting(t *testing.T) {
 		if err == nil || len(server.writes) != 0 {
 			t.Errorf("dry-run=%t: err=%v writes=%d output=%s", dry, err, len(server.writes), output)
 		}
+		var lookups int
+		for _, request := range server.reads {
+			if request.path == "/media" {
+				lookups++
+				if len(request.query["media_id"]) != 0 {
+					t.Errorf("multiple IDs narrowed to one: %v", request.query)
+				}
+			}
+		}
+		if lookups != 1 {
+			t.Errorf("checked the same page %d times, want one", lookups)
+		}
 		if !strings.Contains(output, "missing-id") {
 			t.Errorf("missing media not identified: %s", output)
 		}
@@ -37,6 +50,16 @@ func TestImportChecksEveryExistingMediaIDBeforeWriting(t *testing.T) {
 }
 
 func TestCLIResolvesMediaIDBeyondNewestPage(t *testing.T) {
+	t.Run("exact lookup", func(t *testing.T) {
+		checkCLIMediaLookup(t, true, []string{"0"})
+	})
+	t.Run("server ignores the filter", func(t *testing.T) {
+		checkCLIMediaLookup(t, false, []string{"0", "200"})
+	})
+}
+
+func checkCLIMediaLookup(t *testing.T, byID bool, want []string) {
+	t.Helper()
 	var offsets []string
 	var writes int
 	first := make([]map[string]string, 200)
@@ -63,6 +86,10 @@ func TestCLIResolvesMediaIDBeyondNewestPage(t *testing.T) {
 			}
 			offset := q.Get("offset")
 			offsets = append(offsets, offset)
+			if byID && q.Get("media_id") == "old-media" {
+				_, _ = w.Write([]byte(`{"media":[{"id":"old-media"}],"total":1}`))
+				return
+			}
 			page := first
 			if offset == "200" {
 				page = []map[string]string{{"id": "old-media"}}
@@ -96,8 +123,8 @@ func TestCLIResolvesMediaIDBeyondNewestPage(t *testing.T) {
 	for _, args := range [][]string{{"post", "create", "--content", "With image", "--media", "old-media"}, {"post", "import", file}} {
 		writes = 0
 		offsets = nil
-		if _, err := executeRootCaptureStdout(t, append(append([]string{}, base...), args...)...); err != nil || writes != 1 || len(offsets) != 2 || offsets[1] != "200" {
-			t.Errorf("args=%v err=%v writes=%d offsets=%v", args, err, writes, offsets)
+		if _, err := executeRootCaptureStdout(t, append(append([]string{}, base...), args...)...); err != nil || writes != 1 || !slices.Equal(offsets, want) {
+			t.Errorf("args=%v err=%v writes=%d offsets=%v, want %v", args, err, writes, offsets, want)
 		}
 	}
 }

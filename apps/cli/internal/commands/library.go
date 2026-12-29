@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/openpost/cli/internal/api"
-	"github.com/openpost/cli/internal/config"
 )
 
 // workspaceItemPath reads and writes one item that belongs to a workspace.
@@ -56,7 +55,6 @@ type contentTag struct {
 	Name      string `json:"name"`
 	Color     string `json:"color"`
 	PostCount int    `json:"post_count"`
-	IdeaCount int    `json:"idea_count"`
 }
 
 type tagList struct {
@@ -64,9 +62,9 @@ type tagList struct {
 }
 
 func newTagCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "tag", Short: "Manage tags and put them on posts and ideas"}
+	cmd := &cobra.Command{Use: "tag", Short: "Manage tags and put them on posts"}
 	cmd.AddCommand(newTagListCmd(), newTagSaveCmd(false), newTagSaveCmd(true),
-		newWorkspaceDeleteCmd("delete <tag>", "Delete a tag and take it off every post and idea", "tag", "tags", resolveTag), newTagSetCmd())
+		newWorkspaceDeleteCmd("delete <tag>", "Delete a tag and take it off every post", "tag", "tags", resolveTag), newTagSetCmd())
 	return cmd
 }
 
@@ -84,9 +82,9 @@ func newTagListCmd() *cobra.Command {
 			}
 			rows := make([][]string, len(list.Tags))
 			for i, tag := range list.Tags {
-				rows[i] = []string{tag.ID, tag.Name, tag.Color, strconv.Itoa(tag.PostCount), strconv.Itoa(tag.IdeaCount)}
+				rows[i] = []string{tag.ID, tag.Name, tag.Color, strconv.Itoa(tag.PostCount)}
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"ID", "NAME", "COLOR", "POSTS", "IDEAS"}, rows)
+			return printerFrom(cfg).ResultTable(raw, []string{"ID", "NAME", "COLOR", "POSTS"}, rows)
 		},
 	}
 }
@@ -131,10 +129,10 @@ func newTagSaveCmd(update bool) *cobra.Command {
 }
 
 func newTagSetCmd() *cobra.Command {
-	var postID, ideaID string
+	var postID string
 	cmd := &cobra.Command{
-		Use: "set [tag...]", Short: "Set every tag a post or an idea carries",
-		Long: "Set every tag a post or an idea carries, by name or ID. Tags you leave out come off. Without any tag, all of them come off.",
+		Use: "set [tag...]", Short: "Set every tag a post carries",
+		Long: "Set every tag a post carries, by name or ID. Tags you leave out come off. Without any tag, all of them come off.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, client, workspaceID, err := workspaceRuntime(cmd)
 			if err != nil {
@@ -144,25 +142,19 @@ func newTagSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			owner, id := "publications", postID
-			if ideaID != "" {
-				owner, id = "ideas", ideaID
-			}
-			if err := setTags(cmd, client, workspaceID, owner, id, tagIDs); err != nil {
+			if err := setPostTags(cmd, client, workspaceID, postID, tagIDs); err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(map[string]any{"id": id, "tag_ids": tagIDs}, "%s carries %d tag(s) now.", id, len(tagIDs))
+			return printerFrom(cfg).Resultf(map[string]any{"id": postID, "tag_ids": tagIDs}, "%s carries %d tag(s) now.", postID, len(tagIDs))
 		},
 	}
 	cmd.Flags().StringVar(&postID, "post-id", "", "post to tag")
-	cmd.Flags().StringVar(&ideaID, "idea-id", "", "idea to tag")
-	cmd.MarkFlagsOneRequired("post-id", "idea-id")
-	cmd.MarkFlagsMutuallyExclusive("post-id", "idea-id")
+	_ = cmd.MarkFlagRequired("post-id")
 	return cmd
 }
 
-func setTags(cmd *cobra.Command, client *api.Client, workspaceID, owner, id string, tagIDs []string) error {
-	_, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPut, "/tags/"+owner+"/"+url.PathEscape(id), nil, map[string]any{"workspace_id": workspaceID, "tag_ids": tagIDs})
+func setPostTags(cmd *cobra.Command, client *api.Client, workspaceID, postID string, tagIDs []string) error {
+	_, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPut, workspaceItemPath("tags/publications", postID), nil, map[string]any{"workspace_id": workspaceID, "tag_ids": tagIDs})
 	return err
 }
 
@@ -335,395 +327,5 @@ func newTemplateSaveCmd(update bool) *cobra.Command {
 	cmd.Flags().StringVar(&content, "content", "", "template text")
 	cmd.Flags().StringVar(&file, "file", "", "read the text from a file or '-' for stdin")
 	cmd.MarkFlagsMutuallyExclusive("content", "file")
-	return cmd
-}
-
-type idea struct {
-	ID            string   `json:"id"`
-	Revision      int      `json:"revision"`
-	Text          string   `json:"text"`
-	DraftText     string   `json:"draft_text"`
-	PublicationID string   `json:"publication_id"`
-	MediaIDs      []string `json:"media_ids"`
-}
-
-type ideaBoard struct {
-	Groups []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	} `json:"groups"`
-	Placements []struct {
-		GroupID string `json:"group_id"`
-		ItemID  string `json:"item_id"`
-	} `json:"placements"`
-}
-
-const unassignedColumn = "Unassigned"
-
-func readIdeaBoard(cmd *cobra.Command, client *api.Client, workspaceID string) (any, *ideaBoard, error) {
-	return api.Call[ideaBoard](cmd.Context(), client, http.MethodGet, "/idea-board", url.Values{"workspace_id": {workspaceID}}, nil)
-}
-
-func (board *ideaBoard) column(selector string) (string, error) {
-	if strings.EqualFold(selector, unassignedColumn) {
-		return "", nil
-	}
-	for _, group := range board.Groups {
-		if group.ID == selector || strings.EqualFold(group.Name, selector) {
-			return group.ID, nil
-		}
-	}
-	return "", fmt.Errorf("column %q not found; see `postmovo idea column list`", selector)
-}
-
-func resolveColumn(cmd *cobra.Command, client *api.Client, workspaceID, selector string) (string, error) {
-	_, board, err := readIdeaBoard(cmd, client, workspaceID)
-	if err != nil {
-		return "", err
-	}
-	id, err := board.column(selector)
-	if err == nil && id == "" {
-		return "", fmt.Errorf("%s is not a column that can be changed", unassignedColumn)
-	}
-	return id, err
-}
-
-func placeIdeas(cmd *cobra.Command, client *api.Client, workspaceID, columnID string, ideaIDs []string) error {
-	_, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPost, "/idea-board/place", nil, map[string]any{"workspace_id": workspaceID, "group_id": columnID, "item_ids": ideaIDs})
-	return err
-}
-
-func newIdeaCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "idea", Short: "Collect ideas, move them on the board and turn them into drafts"}
-	cmd.AddCommand(newIdeaListCmd(), newIdeaViewCmd(), newIdeaCreateCmd(), newIdeaUpdateCmd(), newIdeaMoveCmd(), newIdeaDraftCmd(), newIdeaDeleteCmd(), newIdeaColumnCmd())
-	return cmd
-}
-
-func newIdeaListCmd() *cobra.Command {
-	var search, column string
-	var limit, offset int
-	cmd := &cobra.Command{
-		Use: "list", Short: "List ideas with their column", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if limit < 1 || limit > 200 || offset < 0 {
-				return fmt.Errorf("--limit must be from 1 to 200 and --offset cannot be negative")
-			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			_, board, err := readIdeaBoard(cmd, client, workspaceID)
-			if err != nil {
-				return err
-			}
-			columnID := ""
-			if column != "" {
-				if columnID, err = board.column(column); err != nil {
-					return err
-				}
-			}
-			ctx, size := listPages(cmd, limit)
-			query := url.Values{"workspace_id": {workspaceID}, "limit": {strconv.Itoa(size)}, "offset": {strconv.Itoa(offset)}}
-			if search != "" {
-				query.Set("search", search)
-			}
-			_, page, err := api.Call[struct {
-				Items []map[string]any `json:"items"`
-				Total int              `json:"total"`
-			}](ctx, client, http.MethodGet, "/scratchpad", query, nil)
-			if err != nil {
-				return err
-			}
-			names, placed := map[string]string{"": unassignedColumn}, map[string]string{}
-			for _, group := range board.Groups {
-				names[group.ID] = group.Name
-			}
-			for _, placement := range board.Placements {
-				placed[placement.ItemID] = placement.GroupID
-			}
-			items := []map[string]any{}
-			for _, item := range page.Items {
-				id, _ := item["id"].(string)
-				if column != "" && placed[id] != columnID {
-					continue
-				}
-				item["column_id"], item["column"] = placed[id], names[placed[id]]
-				items = append(items, item)
-			}
-			if err := printList(cfg, items, []string{"ID", "COLUMN", "POST", "IDEA"}, "No ideas found.", func(item map[string]any) []string {
-				text := func(name string) string { value, _ := item[name].(string); return value }
-				return []string{text("id"), text("column"), emptyDash(text("publication_id")), preview(firstNonEmpty(text("text"), text("draft_text"), text("source_excerpt"), text("source_url")), 70)}
-			}); err != nil {
-				return err
-			}
-			if !cfg.AsJSON && offset+len(page.Items) < page.Total {
-				printerFrom(cfg).Printf("%d ideas in all. Next page: --offset %d", page.Total, offset+len(page.Items))
-			}
-			return nil
-		},
-	}
-	cmd.Flags().StringVar(&search, "search", "", "match the text")
-	cmd.Flags().StringVar(&column, "column", "", "only this column of the ideas read, by name or ID; Unassigned for none")
-	cmd.Flags().IntVar(&limit, "limit", 50, "page size, from 1 to 200")
-	cmd.Flags().IntVar(&offset, "offset", 0, "ideas to skip")
-	addAllPagesFlag(cmd)
-	return cmd
-}
-
-func newIdeaCreateCmd() *cobra.Command {
-	var content, file, column, tags string
-	cmd := &cobra.Command{
-		Use: "create <title>", Short: "Save an idea", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			draft, err := contentFromFlags(content, file)
-			if err != nil {
-				return err
-			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			tagIDs, err := resolveTags(cmd, client, workspaceID, splitCSV(tags))
-			if err != nil {
-				return err
-			}
-			columnID := ""
-			if column != "" {
-				if columnID, err = resolveColumn(cmd, client, workspaceID, column); err != nil {
-					return err
-				}
-			}
-			raw, saved, err := api.Call[idea](cmd.Context(), client, http.MethodPost, "/scratchpad", nil, map[string]string{"workspace_id": workspaceID, "text": args[0], "draft_text": draft})
-			if err != nil {
-				return err
-			}
-			if columnID != "" {
-				if err := placeIdeas(cmd, client, workspaceID, columnID, []string{saved.ID}); err != nil {
-					return fmt.Errorf("idea %s was saved, but not moved to %s: %w", saved.ID, column, err)
-				}
-			}
-			if len(tagIDs) > 0 {
-				if err := setTags(cmd, client, workspaceID, "ideas", saved.ID, tagIDs); err != nil {
-					return fmt.Errorf("idea %s was saved, but not tagged: %w", saved.ID, err)
-				}
-			}
-			return printerFrom(cfg).Resultf(raw, "Saved idea %s.", saved.ID)
-		},
-	}
-	cmd.Flags().StringVar(&content, "content", "", "text a draft post starts with")
-	cmd.Flags().StringVar(&file, "file", "", "read that text from a file or '-' for stdin")
-	cmd.Flags().StringVar(&column, "column", "", "column name or ID; Unassigned when omitted")
-	cmd.Flags().StringVar(&tags, "tags", "", "comma-separated tag names or IDs")
-	cmd.MarkFlagsMutuallyExclusive("content", "file")
-	return cmd
-}
-
-func newIdeaMoveCmd() *cobra.Command {
-	var column string
-	cmd := &cobra.Command{
-		Use: "move <idea-id>...", Short: "Move ideas to a column, in the order given", Args: cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			_, board, err := readIdeaBoard(cmd, client, workspaceID)
-			if err != nil {
-				return err
-			}
-			columnID, err := board.column(column)
-			if err != nil {
-				return err
-			}
-			if err := placeIdeas(cmd, client, workspaceID, columnID, args); err != nil {
-				return err
-			}
-			return printerFrom(cfg).Resultf(map[string]any{"column_id": columnID, "item_ids": args}, "Moved %d idea(s) to %s.", len(args), column)
-		},
-	}
-	cmd.Flags().StringVar(&column, "column", "", "column name or ID; Unassigned takes them off the board")
-	_ = cmd.MarkFlagRequired("column")
-	return cmd
-}
-
-func readIdea(cmd *cobra.Command, client *api.Client, workspaceID, id string) (*idea, error) {
-	_, item, err := api.Call[idea](cmd.Context(), client, http.MethodGet, workspaceItemPath("scratchpad", id), url.Values{"workspace_id": {workspaceID}}, nil)
-	return item, err
-}
-
-func newIdeaViewCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "view <idea-id>", Short: "Show an idea with its draft text", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			raw, item, err := api.Call[idea](cmd.Context(), client, http.MethodGet, workspaceItemPath("scratchpad", args[0]), url.Values{"workspace_id": {workspaceID}}, nil)
-			if err != nil {
-				return err
-			}
-			rows := [][]string{
-				{"id", item.ID}, {"idea", emptyDash(item.Text)}, {"draft_text", emptyDash(item.DraftText)},
-				{"post", emptyDash(item.PublicationID)}, {"media", emptyDash(strings.Join(item.MediaIDs, ", "))},
-			}
-			return printerFrom(cfg).ResultTable(raw, []string{"FIELD", "VALUE"}, rows)
-		},
-	}
-}
-
-func newIdeaUpdateCmd() *cobra.Command {
-	var title, content, file string
-	cmd := &cobra.Command{
-		Use: "update <idea-id>", Short: "Change an idea's title or draft text", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if !anyChanged(cmd, "title", "content", "file") {
-				return fmt.Errorf("pass --title, --content or --file")
-			}
-			draft, err := contentFromFlags(content, file)
-			if err != nil {
-				return err
-			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			// The API replaces the whole idea, so every field it returned goes back.
-			_, item, err := api.Call[map[string]any](cmd.Context(), client, http.MethodGet, workspaceItemPath("scratchpad", args[0]), url.Values{"workspace_id": {workspaceID}}, nil)
-			if err != nil {
-				return err
-			}
-			request := map[string]any{"workspace_id": workspaceID, "expected_revision": (*item)["revision"]}
-			for _, field := range []string{"text", "draft_text", "media_ids", "planned_date", "reference_ids", "source_author", "source_excerpt", "source_url", "voice_profile_id"} {
-				if value, known := (*item)[field]; known {
-					request[field] = value
-				}
-			}
-			if cmd.Flags().Changed("title") {
-				request["text"] = title
-			}
-			if anyChanged(cmd, "content", "file") {
-				request["draft_text"] = draft
-			}
-			raw, _, err := api.Call[idea](cmd.Context(), client, http.MethodPut, workspaceItemPath("scratchpad", args[0]), nil, request)
-			if err != nil {
-				return err
-			}
-			return printerFrom(cfg).Resultf(raw, "Updated idea %s.", args[0])
-		},
-	}
-	cmd.Flags().StringVar(&title, "title", "", "new title")
-	cmd.Flags().StringVar(&content, "content", "", "new text a draft post starts with")
-	cmd.Flags().StringVar(&file, "file", "", "read that text from a file or '-' for stdin")
-	cmd.MarkFlagsMutuallyExclusive("content", "file")
-	return cmd
-}
-
-func newIdeaDraftCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "draft <idea-id>", Short: "Make a draft post from an idea's draft text", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			current, err := readIdea(cmd, client, workspaceID, args[0])
-			if err != nil {
-				return err
-			}
-			raw, linked, err := api.Call[idea](cmd.Context(), client, http.MethodPost, workspaceItemPath("scratchpad", args[0])+"/draft", nil, map[string]any{"workspace_id": workspaceID, "expected_revision": current.Revision})
-			if err != nil {
-				return err
-			}
-			return printerFrom(cfg).Resultf(raw, "The draft post is %s.", linked.PublicationID)
-		},
-	}
-}
-
-func newIdeaDeleteCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "delete <idea-id>", Short: "Delete an idea", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			current, err := readIdea(cmd, client, workspaceID, args[0])
-			if err != nil {
-				return err
-			}
-			ok, err := confirmMutation(cfg, fmt.Sprintf("Delete idea %q?", preview(firstNonEmpty(current.Text, current.DraftText, args[0]), 60)))
-			if err != nil {
-				return err
-			}
-			if !ok {
-				printerFrom(cfg).Printf("Canceled.")
-				return nil
-			}
-			query := url.Values{"workspace_id": {workspaceID}, "expected_revision": {strconv.Itoa(current.Revision)}}
-			if err := client.DeleteJSON(cmd.Context(), "/api/v1"+workspaceItemPath("scratchpad", args[0])+"?"+query.Encode(), nil); err != nil {
-				return err
-			}
-			return printerFrom(cfg).Resultf(map[string]string{"id": args[0], "status": "deleted"}, "Deleted idea %s.", args[0])
-		},
-	}
-}
-
-func newIdeaColumnCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "column", Short: "Manage the columns of the ideas board"}
-	save := func(cmd *cobra.Command, cfg *config.Runtime, client *api.Client, method, path, workspaceID, name string) error {
-		raw, column, err := api.Call[struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		}](cmd.Context(), client, method, path, nil, map[string]string{"workspace_id": workspaceID, "name": name})
-		if err != nil {
-			return err
-		}
-		return printerFrom(cfg).Resultf(raw, "%s\t%s", column.ID, column.Name)
-	}
-	cmd.AddCommand(&cobra.Command{
-		Use: "list", Short: "List columns with how many ideas each holds", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			raw, board, err := readIdeaBoard(cmd, client, workspaceID)
-			if err != nil {
-				return err
-			}
-			counts := map[string]int{}
-			for _, placement := range board.Placements {
-				counts[placement.GroupID]++
-			}
-			rows := make([][]string, len(board.Groups))
-			for i, group := range board.Groups {
-				rows[i] = []string{group.ID, group.Name, strconv.Itoa(counts[group.ID])}
-			}
-			return printerFrom(cfg).ResultTable(raw, []string{"ID", "NAME", "IDEAS"}, rows)
-		},
-	}, &cobra.Command{
-		Use: "create <name>", Short: "Add a column", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			return save(cmd, cfg, client, http.MethodPost, "/idea-board/groups", workspaceID, args[0])
-		},
-	}, &cobra.Command{
-		Use: "rename <column> <new-name>", Short: "Rename a column", Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			id, err := resolveColumn(cmd, client, workspaceID, args[0])
-			if err != nil {
-				return err
-			}
-			return save(cmd, cfg, client, http.MethodPatch, workspaceItemPath("idea-board/groups", id), workspaceID, args[1])
-		},
-	}, newWorkspaceDeleteCmd("delete <column>", "Delete a column; its ideas go to Unassigned", "column", "idea-board/groups", resolveColumn))
 	return cmd
 }

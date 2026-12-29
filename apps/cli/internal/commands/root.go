@@ -61,7 +61,6 @@ func NewRoot(version string) *cobra.Command {
 	root.AddCommand(newTemplateCmd())
 	root.AddCommand(newSnippetCmd())
 	root.AddCommand(newSavedReplyCmd())
-	root.AddCommand(newIdeaCmd())
 	root.AddCommand(newFeedCmd())
 	root.AddCommand(newApprovalCmd())
 	root.AddCommand(newAnalyticsCmd())

@@ -173,6 +173,8 @@ postmovo post create --content-profile long_video --accounts youtube --video-tit
 postmovo post schedule post_123 --at "tomorrow 9am"
 ```
 
+Times like `tomorrow 9am` follow the workspace clock. A delay like `in 2 hours` counts elapsed time. If the clock skips your chosen time, pick another time. When an hour repeats, give a timestamp with an offset to choose which occurrence you mean.
+
 YouTube asks for your approval of every upload: a video you schedule or publish from here goes out once you approve it in PostMovo.
 
 Continue the same post lifecycle without dropping to raw HTTP:

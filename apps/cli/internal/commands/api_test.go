@@ -99,7 +99,6 @@ func TestListsReadEveryPageWithAll(t *testing.T) {
 func TestPostWaitReportsTheResultOfEveryChannel(t *testing.T) {
 	postPollInterval = time.Millisecond
 	t.Cleanup(func() { postPollInterval = 5 * time.Second })
-	server := newCommandServer(t, nil)
 	for _, test := range []struct{ name, variants, status, want string }{
 		{"published", `{"platform":"x","status":"published"},{"platform":"youtube","status":"scheduled","awaiting_approval":true},{"platform":"instagram","status":"scheduled","delivery_mode":"reminder"}`, "publishing", ""},
 		{"failed", `{"platform":"x","status":"published"},{"platform":"discord","status":"failed"}`, "failed", "failed on discord"},
@@ -108,7 +107,10 @@ func TestPostWaitReportsTheResultOfEveryChannel(t *testing.T) {
 		{"draft", `{"platform":"x","status":"draft"}`, "draft", "is a draft"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			server.routes["GET /publications/p-1"] = `{"id":"p-1","status":"` + test.status + `","renditions":[` + test.variants + `]}`
+			// A timed-out poll can still be reading its response when the next case starts.
+			server := newCommandServer(t, map[string]string{
+				"GET /publications/p-1": `{"id":"p-1","status":"` + test.status + `","renditions":[` + test.variants + `]}`,
+			})
 			output, err := server.run(t, "--json", "post", "wait", "p-1", "--timeout", "300ms")
 			if test.want == "" {
 				if err != nil || !json.Valid([]byte(output)) {

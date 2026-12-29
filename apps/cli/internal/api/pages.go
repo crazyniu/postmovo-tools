@@ -31,7 +31,94 @@ var pageRetryDelay = time.Second
 // pageLists are the fields a list answer keeps its items in, with the field
 // that names the next page.
 var pageLists = []struct{ items, next string }{
-	{"publications", "publication_next_cursor"}, {"items", "next_cursor"}, {"options", "next_cursor"}, {"media", ""}, {"links", ""},
+	{"publications", "publication_next_cursor"}, {"items", "next_cursor"}, {"options", "next_cursor"}, {"entries", "next_cursor"}, {"media", ""}, {"links", ""},
+}
+
+// listPage is one answer of a list read.
+type listPage struct {
+	object map[string]json.RawMessage // nil when the answer is the list itself
+	field  string                     // where the object keeps its items
+	items  []json.RawMessage
+	next   string
+	total  int // -1 when the server does not say
+}
+
+func readListPage(raw json.RawMessage, header http.Header) (*listPage, error) {
+	page := &listPage{total: -1}
+	if json.Unmarshal(raw, &page.items) == nil {
+		page.next = header.Get("X-Next-Cursor")
+		return page, nil
+	}
+	if err := json.Unmarshal(raw, &page.object); err != nil {
+		return nil, &interruptedResponse{fmt.Errorf("decode response: %w", err)}
+	}
+	for _, list := range pageLists {
+		if data, exists := page.object[list.items]; !exists || json.Unmarshal(data, &page.items) != nil {
+			continue
+		}
+		page.field = list.items
+		if next, exists := page.object[list.next]; exists {
+			if err := json.Unmarshal(next, &page.next); err != nil {
+				return nil, fmt.Errorf("read the next page of this list: %w", err)
+			}
+		}
+		_ = json.Unmarshal(page.object["total"], &page.total)
+		break
+	}
+	return page, nil
+}
+
+// wholeList collects the pages of one list.
+type wholeList struct {
+	first        *listPage
+	items        []json.RawMessage
+	seen         map[string]bool
+	destinations []json.RawMessage // the analytics page these, beside their posts
+}
+
+// add takes the items of one page and counts the new ones. A list may grow
+// while it is read; what moved to a later page is one item.
+func (l *wholeList) add(page *listPage) (int, error) {
+	if l.first == nil {
+		l.first = page
+	} else if page.field != l.first.field || (page.object == nil) != (l.first.object == nil) {
+		return 0, errors.New("the server answered a later page of this list without its items")
+	}
+	added := 0
+	for _, item := range page.items {
+		if key := pageItemKey(page.field, item); !l.seen[key] {
+			l.seen[key] = true
+			l.items = append(l.items, item)
+			added++
+		}
+	}
+	var rows []json.RawMessage
+	_ = json.Unmarshal(page.object["content"], &rows)
+	l.destinations = append(l.destinations, rows...)
+	return added, nil
+}
+
+// decode reads the list like one page that holds everything.
+func (l *wholeList) decode(out any) error {
+	var merged any = l.items
+	if object := l.first.object; object != nil {
+		object[l.first.field], _ = json.Marshal(l.items)
+		if len(l.destinations) > 0 {
+			object["content"], _ = json.Marshal(l.destinations)
+		}
+		delete(object, "content_next_cursor")
+		delete(object, "next_cursor")
+		delete(object, "publication_next_cursor")
+		if _, exists := object["has_more"]; exists {
+			object["has_more"] = json.RawMessage("false")
+		}
+		merged = object
+	}
+	data, err := json.Marshal(merged)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, out)
 }
 
 func (c *Client) getAllPages(ctx context.Context, path string, out any) (*responseMeta, error) {
@@ -44,84 +131,51 @@ func (c *Client) getAllPages(ctx context.Context, path string, out any) (*respon
 	// Feed items use a fixed-size offset page without a total or cursor. The
 	// generic API command may omit offset, whose server default is zero.
 	offsetWithoutTotal := query.Has("offset") || address.Path == "/api/v1/feeds/items"
-	var object map[string]json.RawMessage
-	field, meta := "", (*responseMeta)(nil)
-	items, seen := []json.RawMessage{}, map[string]bool{}
+	list := &wholeList{items: []json.RawMessage{}, seen: map[string]bool{}}
+	cursors := map[string]bool{query.Get("cursor"): true}
 	for {
 		address.RawQuery = query.Encode()
 		var raw json.RawMessage
-		if meta, err = c.getPage(ctx, address.String(), &raw); err != nil {
-			return nil, err
-		}
-		var page map[string]json.RawMessage
-		var found []json.RawMessage
-		next, total := "", -1
-		if json.Unmarshal(raw, &found) == nil {
-			next = meta.Header.Get("X-Next-Cursor")
-		} else {
-			if err := json.Unmarshal(raw, &page); err != nil {
-				return nil, &interruptedResponse{fmt.Errorf("decode response: %w", err)}
-			}
-			for _, list := range pageLists {
-				if _, exists := page[list.items]; !exists || json.Unmarshal(page[list.items], &found) != nil {
-					continue
-				}
-				field = list.items
-				_ = json.Unmarshal(page[list.next], &next)
-				_ = json.Unmarshal(page["total"], &total)
-				break
-			}
-			if object == nil {
-				object = page
-			}
-			if field == "" {
-				return meta, json.Unmarshal(raw, out) // not a list
-			}
-		}
-		// A list may grow while it is read; what moved to a later page is one item.
-		added := 0
-		for _, item := range found {
-			if key := pageItemKey(item); !seen[key] {
-				seen[key] = true
-				items = append(items, item)
-				added++
-			}
-		}
-		if next != "" {
-			if next == query.Get("cursor") {
-				return nil, errors.New("the server repeated a page of this list")
-			}
-			query.Set("cursor", next)
-			query.Del("offset")
-			continue
-		}
-		// Lists without a cursor count from an offset, with or without a total.
-		offset += len(found)
-		byOffset := query.Get("cursor") == "" && (total >= 0 || offsetWithoutTotal)
-		if !byOffset || added == 0 || total >= 0 && offset >= total {
-			break
-		}
-		query.Set("offset", strconv.Itoa(offset))
-	}
-	var merged any = items
-	if object != nil {
-		list, err := json.Marshal(items)
+		meta, err := c.getPage(ctx, address.String(), &raw)
 		if err != nil {
 			return nil, err
 		}
-		object[field] = list
-		delete(object, "next_cursor")
-		delete(object, "publication_next_cursor")
-		if _, exists := object["has_more"]; exists {
-			object["has_more"] = json.RawMessage("false")
+		page, err := readListPage(raw, meta.Header)
+		if err != nil {
+			return nil, err
 		}
-		merged = object
+		if list.first == nil && page.object != nil && page.field == "" {
+			return meta, json.Unmarshal(raw, out) // not a list
+		}
+		added, err := list.add(page)
+		if err != nil {
+			return nil, err
+		}
+		if page.next != "" {
+			if cursors[page.next] {
+				return nil, errors.New("the server repeated a page of this list")
+			}
+			cursors[page.next] = true
+			query.Set("cursor", page.next)
+			query.Del("offset")
+			continue
+		}
+		offset += len(page.items)
+		if query.Get("cursor") != "" || !moreByOffset(page, offset, added, offsetWithoutTotal) {
+			return meta, list.decode(out)
+		}
+		query.Set("offset", strconv.Itoa(offset))
 	}
-	data, err := json.Marshal(merged)
-	if err != nil {
-		return nil, err
+}
+
+// moreByOffset says whether a list without a cursor goes on at this offset. A
+// page may repeat what moved while the list was read, so a known total decides.
+// Without one, a page that brings nothing new is the end.
+func moreByOffset(page *listPage, offset, added int, withoutTotal bool) bool {
+	if page.total < 0 {
+		return withoutTotal && added > 0
 	}
-	return meta, json.Unmarshal(data, out)
+	return len(page.items) > 0 && offset < page.total
 }
 
 // getPage reads one page. A long list must not fail as a whole because the
@@ -150,13 +204,18 @@ func (c *Client) getPage(ctx context.Context, path string, raw *json.RawMessage)
 	}
 }
 
-func pageItemKey(item json.RawMessage) string {
+func pageItemKey(field string, item json.RawMessage) string {
 	var named struct {
 		ID            string `json:"id"`
+		Kind          string `json:"kind"`
 		PublicationID string `json:"publication_id"`
 	}
 	if json.Unmarshal(item, &named) == nil {
 		if named.ID != "" {
+			// The ID of a log entry is unique within its kind.
+			if field == "entries" {
+				return named.Kind + " " + named.ID
+			}
 			return named.ID
 		}
 		if named.PublicationID != "" {

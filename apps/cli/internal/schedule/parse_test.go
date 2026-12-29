@@ -84,3 +84,59 @@ func TestParseNaturalLanguageSchedule(t *testing.T) {
 		})
 	}
 }
+
+// Calendar expressions follow the workspace clock. Durations measure elapsed time.
+func TestScheduleAcrossClockChanges(t *testing.T) {
+	const santiago = "America/Santiago"
+	const newYork = "America/New_York"
+	for _, tt := range []struct {
+		zone, now, input, want string
+	}{
+		{santiago, "2026-09-05T04:30:00Z", "2026-09-06", "2026-09-06T01:00:00-03:00"},
+		{santiago, "2026-09-05T04:30:00Z", "next Sunday 9am", "2026-09-06T09:00:00-03:00"},
+		{santiago, "2026-09-05T04:30:00Z", "tomorrow 2pm", "2026-09-06T14:00:00-03:00"},
+		{"Asia/Amman", "2021-10-27T12:00:00Z", "2021-10-29", "2021-10-29T00:00:00+03:00"},
+		{"Australia/Lord_Howe", "2026-10-03T14:30:00Z", "in 2 hours", "2026-10-04T03:30:00+11:00"},
+		{newYork, "2026-03-08T06:30:00Z", "in 90 minutes", "2026-03-08T04:00:00-04:00"},
+		{newYork, "2026-03-08T06:30:00Z", "in 2 hours", "2026-03-08T04:30:00-04:00"},
+		{newYork, "2026-11-01T04:30:00Z", "in 3 hours", "2026-11-01T02:30:00-05:00"},
+		{newYork, "2026-03-07T15:00:00Z", "in 1 day", "2026-03-08T10:00:00-04:00"},
+		{newYork, "2026-11-01T04:30:00Z", "2026-11-01T01:30:00-05:00", "2026-11-01T01:30:00-05:00"},
+		{newYork, "2026-03-07T15:00:00Z", "tomorrow 3pm UTC", "2026-03-08T11:00:00-04:00"},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			now, err := time.Parse(time.RFC3339, tt.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loc, err := time.LoadLocation(tt.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := Parse(tt.input, Options{Now: now, WorkspaceTimezone: tt.zone})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := result.Time.In(loc).Format(time.RFC3339); got != tt.want {
+				t.Fatalf("%s: got %s, want %s", tt.zone, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestScheduleRejectsMissingLocalTime(t *testing.T) {
+	opts := Options{Now: time.Date(2026, 3, 7, 16, 0, 0, 0, time.UTC), WorkspaceTimezone: "America/New_York"}
+	for _, input := range []string{"2026-03-08 02:30", "next Sunday 2:30am", "tomorrow 2:30am"} {
+		if got, err := Parse(input, opts); err == nil {
+			t.Errorf("%q silently scheduled for %s", input, got.Time)
+		}
+	}
+}
+
+func TestScheduleRejectsSkippedDate(t *testing.T) {
+	// Apia jumped straight from December 29 to December 31.
+	_, err := Parse("2011-12-30", Options{WorkspaceTimezone: "Pacific/Apia"})
+	if err == nil {
+		t.Fatal("scheduled a date that never occurred in Apia")
+	}
+}

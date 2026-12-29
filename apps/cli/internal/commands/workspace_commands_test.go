@@ -191,15 +191,6 @@ func TestListFiltersAndRestoredMedia(t *testing.T) {
 	server.mustHaveWritten(t, `POST /media/media-1/restore null`)
 }
 
-func TestUpdatingAnIdeaKeepsItsOtherFields(t *testing.T) {
-	const item = `{"id":"idea-1","revision":3,"text":"Tour","draft_text":"Come in","media_ids":["media-1"],"planned_date":"2026-12-30","source_url":"https://example.com","created_at":"2026-12-01T00:00:00Z"}`
-	server := newCommandServer(t, map[string]string{"GET /scratchpad/idea-1": item, "PUT /scratchpad/idea-1": item})
-	mustContain(t, server.mustRun(t, "idea", "view", "idea-1"), "Come in", "media-1")
-	server.mustRun(t, "idea", "update", "idea-1", "--title", "Studio tour")
-	server.mustRefuse(t, "pass --title", "idea", "update", "idea-1")
-	server.mustHaveWritten(t, `PUT /scratchpad/idea-1 {"draft_text":"Come in","expected_revision":3,"media_ids":["media-1"],"planned_date":"2026-12-30","source_url":"https://example.com","text":"Studio tour"}`)
-}
-
 func TestNextSlotFollowsEachAccountsOwnQueue(t *testing.T) {
 	const renditions = `"renditions":[{"id":"var-1","social_account_id":"acc-1","status":"scheduled"},{"id":"var-2","social_account_id":"acc-2","status":"scheduled"}]`
 	server := newCommandServer(t, map[string]string{
@@ -253,4 +244,19 @@ func TestNextSlotFollowsEachAccountsOwnQueue(t *testing.T) {
 
 	server.routes["GET /posting-schedules/channel-free-slots"] = `{"items":[{"social_account_id":"acc-2","at":"2030-01-01T09:00:00Z"}]}`
 	server.mustRefuse(t, "acc-1 has no free time", "post", "schedule", "post-1", "--at", "next-slot")
+}
+
+func TestPostListStartsAtFirstLocalTimeWhenMidnightIsSkipped(t *testing.T) {
+	server := newCommandServer(t, map[string]string{
+		"GET /workspaces/ws-1/settings": `{"timezone":"America/Santiago"}`,
+		"GET /publications":             `[]`,
+	})
+	server.mustRun(t, "post", "list", "--from", "2026-09-06", "--before", "2026-09-07")
+	query := server.reads[len(server.reads)-1].query
+	if !slices.Equal(query["calendar_from"], []string{"2026-09-06T01:00:00-03:00"}) {
+		t.Errorf("the query includes part of Saturday: %v", query)
+	}
+	if !slices.Equal(query["calendar_before"], []string{"2026-09-07T00:00:00-03:00"}) {
+		t.Errorf("the query extends beyond Sunday: %v", query)
+	}
 }

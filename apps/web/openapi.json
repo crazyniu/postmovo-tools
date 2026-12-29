@@ -2098,6 +2098,39 @@
 				"required": ["redirect_url"],
 				"type": "object"
 			},
+			"BalanceChange": {
+				"additionalProperties": false,
+				"properties": {
+					"amount": {
+						"description": "US cents, below zero when it went out",
+						"format": "int64",
+						"type": "integer"
+					},
+					"at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"counts": {
+						"description": "From when the amount can be used",
+						"format": "date-time",
+						"type": "string"
+					},
+					"friend": {
+						"description": "Who paid or got money back, with most of the address hidden",
+						"type": "string"
+					},
+					"id": {
+						"type": "string"
+					},
+					"kind": {
+						"description": "friend: a friend paid. refund: that friend got money back. plan: months of a plan were paid. plan_rest: what was left of them when another plan began.",
+						"enum": ["friend", "refund", "plan", "plan_rest"],
+						"type": "string"
+					}
+				},
+				"required": ["id", "kind", "amount", "at", "counts"],
+				"type": "object"
+			},
 			"BatchDeleteMediaInputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -2706,7 +2739,7 @@
 						"type": "string"
 					},
 					"code": {
-						"description": "The code from the referral link the person signed up through",
+						"description": "The code of whoever invited the person",
 						"maxLength": 32,
 						"minLength": 4,
 						"type": "string"
@@ -3603,29 +3636,6 @@
 				"required": ["subscription", "signing_secret"],
 				"type": "object"
 			},
-			"CreateIdeaGroupInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/CreateIdeaGroupInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"name": {
-						"maxLength": 100,
-						"minLength": 1,
-						"type": "string"
-					},
-					"workspace_id": {
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id", "name"],
-				"type": "object"
-			},
 			"CreateMCPOAuthAuthorizationInputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -4063,29 +4073,6 @@
 					}
 				},
 				"required": ["workspace_id", "name", "path"],
-				"type": "object"
-			},
-			"CreateScratchpadDraftInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/CreateScratchpadDraftInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"expected_revision": {
-						"format": "int64",
-						"minimum": 1,
-						"type": "integer"
-					},
-					"workspace_id": {
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id", "expected_revision"],
 				"type": "object"
 			},
 			"CreateSocialSetInputBody": {
@@ -6372,88 +6359,6 @@
 				"required": ["status"],
 				"type": "object"
 			},
-			"IdeaBoard": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/IdeaBoard.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"groups": {
-						"description": "Columns in board order; Unassigned is implicit and comes first",
-						"items": {
-							"$ref": "#/components/schemas/IdeaGroup"
-						},
-						"type": ["array", "null"]
-					},
-					"placements": {
-						"description": "Placed ideas; an idea not listed is in Unassigned",
-						"items": {
-							"$ref": "#/components/schemas/IdeaPlacement"
-						},
-						"type": ["array", "null"]
-					}
-				},
-				"required": ["groups", "placements"],
-				"type": "object"
-			},
-			"IdeaGroup": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/IdeaGroup.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"id": {
-						"type": "string"
-					},
-					"name": {
-						"type": "string"
-					},
-					"position": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": ["id", "name", "position"],
-				"type": "object"
-			},
-			"IdeaPlacement": {
-				"additionalProperties": false,
-				"properties": {
-					"group_id": {
-						"type": "string"
-					},
-					"item_id": {
-						"type": "string"
-					},
-					"position": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": ["item_id", "group_id", "position"],
-				"type": "object"
-			},
-			"IdeaTag": {
-				"additionalProperties": false,
-				"properties": {
-					"item_id": {
-						"type": "string"
-					},
-					"tag_id": {
-						"type": "string"
-					}
-				},
-				"required": ["item_id", "tag_id"],
-				"type": "object"
-			},
 			"InboxAnalytics": {
 				"additionalProperties": false,
 				"properties": {
@@ -6701,6 +6606,32 @@
 					}
 				},
 				"required": ["unread_comments"],
+				"type": "object"
+			},
+			"InvitedFriend": {
+				"additionalProperties": false,
+				"properties": {
+					"amount": {
+						"description": "US cents their first payment brought, less what was refunded",
+						"format": "int64",
+						"type": "integer"
+					},
+					"email": {
+						"description": "Their address with most of the name hidden. Absent once the account is deleted.",
+						"type": "string"
+					},
+					"joined_at": {
+						"description": "When they signed up through the link. Absent for somebody who only entered the code.",
+						"format": "date-time",
+						"type": "string"
+					},
+					"paid_at": {
+						"description": "When they paid for the first time",
+						"format": "date-time",
+						"type": "string"
+					}
+				},
+				"required": ["amount"],
 				"type": "object"
 			},
 			"IssueTelegramConnectionCodeInputBody": {
@@ -6970,42 +6901,6 @@
 					}
 				},
 				"required": ["url"],
-				"type": "object"
-			},
-			"LinkScratchpadDraftInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/LinkScratchpadDraftInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"expected_revision": {
-						"description": "Required with item_id.",
-						"format": "int64",
-						"minimum": 1,
-						"type": "integer"
-					},
-					"item_id": {
-						"description": "Link the draft to this existing item without changing its planned date.",
-						"type": "string"
-					},
-					"planned_date": {
-						"description": "Tentative date YYYY-MM-DD for a new item. Existing plans are preserved.",
-						"type": "string"
-					},
-					"require_unlinked": {
-						"description": "Return a conflict if another item already links this draft. Use when planning an unlinked draft.",
-						"type": "boolean"
-					},
-					"workspace_id": {
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id"],
 				"type": "object"
 			},
 			"LinkVersion": {
@@ -8708,32 +8603,6 @@
 				"required": ["value", "label"],
 				"type": "object"
 			},
-			"OrderIdeaGroupsInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/OrderIdeaGroupsInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"ids": {
-						"description": "Every column, in the new order",
-						"items": {
-							"type": "string"
-						},
-						"maxItems": 200,
-						"type": ["array", "null"]
-					},
-					"workspace_id": {
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id", "ids"],
-				"type": "object"
-			},
 			"OrderSavedViewsInputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -9004,36 +8873,6 @@
 				"required": ["publication_id", "account_id", "pinned"],
 				"type": "object"
 			},
-			"PlaceIdeasInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/PlaceIdeasInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"group_id": {
-						"description": "Target column; empty for Unassigned",
-						"type": "string"
-					},
-					"item_ids": {
-						"description": "The column's ideas in order. Ideas listed move here. Ideas the column already holds stay, after the listed ones; place them in Unassigned to take them out.",
-						"items": {
-							"type": "string"
-						},
-						"maxItems": 500,
-						"type": ["array", "null"]
-					},
-					"workspace_id": {
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id", "group_id", "item_ids"],
-				"type": "object"
-			},
 			"PlanBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -9254,6 +9093,34 @@
 				"required": ["client_token", "environment"],
 				"type": "object"
 			},
+			"PlanCheckoutInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/PlanCheckoutInputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"billing_cycle": {
+						"enum": ["monthly", "yearly"],
+						"type": "string"
+					},
+					"plan": {
+						"description": "essentials is Pro, team is Max, agency is Ultra",
+						"enum": ["essentials", "team", "agency"],
+						"type": "string"
+					},
+					"promo_code": {
+						"description": "A friend's code, which makes the first payment cheaper. Without it, the code of the link the person signed up through counts; an empty one leaves that out.",
+						"maxLength": 32,
+						"type": "string"
+					}
+				},
+				"required": ["plan", "billing_cycle"],
+				"type": "object"
+			},
 			"PlanCheckoutOutputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -9267,6 +9134,15 @@
 					"email": {
 						"description": "Billing email the checkout starts with",
 						"type": "string"
+					},
+					"promo_code": {
+						"description": "The friend's code that makes the first payment cheaper, also the one after a free trial",
+						"type": "string"
+					},
+					"promo_percent": {
+						"description": "What that code takes off",
+						"format": "int64",
+						"type": "integer"
 					},
 					"transaction_id": {
 						"description": "Paddle transaction the browser opens",
@@ -9294,6 +9170,11 @@
 						"description": "ISO 4217 code",
 						"type": "string"
 					},
+					"renewal": {
+						"description": "Each later payment of a plan, tax included",
+						"format": "int64",
+						"type": "integer"
+					},
 					"total": {
 						"description": "In the currency's smallest unit, tax included",
 						"format": "int64",
@@ -9301,6 +9182,31 @@
 					}
 				},
 				"required": ["currency", "total"],
+				"type": "object"
+			},
+			"PlanFromBalanceInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/PlanFromBalanceInputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"months": {
+						"format": "int64",
+						"maximum": 12,
+						"minimum": 1,
+						"type": "integer"
+					},
+					"plan": {
+						"description": "essentials is Pro, team is Max, agency is Ultra",
+						"enum": ["essentials", "team", "agency"],
+						"type": "string"
+					}
+				},
+				"required": ["plan", "months"],
 				"type": "object"
 			},
 			"PlanInvoice": {
@@ -9348,11 +9254,6 @@
 					},
 					"channels": {
 						"description": "Connected channels. Absent when unlimited.",
-						"format": "int64",
-						"type": "integer"
-					},
-					"ideas": {
-						"description": "Ideas the organization keeps. Absent when unlimited.",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -9448,8 +9349,8 @@
 						"type": "string"
 					},
 					"store": {
-						"description": "Who collects for the plan. A plan bought in the phone app is changed and canceled in that phone's store.",
-						"enum": ["paddle", "app_store", "google_play"],
+						"description": "Who collects for the plan. A plan bought in the phone app is changed and canceled in that phone's store. One paid from somebody's balance ends by itself.",
+						"enum": ["paddle", "app_store", "google_play", "balance"],
 						"type": "string"
 					}
 				},
@@ -11910,6 +11811,83 @@
 				"required": ["remaining"],
 				"type": "object"
 			},
+			"ReferralBalance": {
+				"additionalProperties": false,
+				"properties": {
+					"available": {
+						"description": "US cents that can pay for a plan or be withdrawn",
+						"format": "int64",
+						"type": "integer"
+					},
+					"changes": {
+						"description": "The latest changes, newest first",
+						"items": {
+							"$ref": "#/components/schemas/BalanceChange"
+						},
+						"type": "array"
+					},
+					"paid": {
+						"description": "Friends who paid with the code",
+						"format": "int64",
+						"type": "integer"
+					},
+					"wait_days": {
+						"description": "How long an amount waits",
+						"format": "int64",
+						"type": "integer"
+					},
+					"waiting": {
+						"description": "US cents of payments that friends can still get back",
+						"format": "int64",
+						"type": "integer"
+					},
+					"waiting_until": {
+						"description": "When the first of the waiting amounts can be used",
+						"format": "date-time",
+						"type": "string"
+					},
+					"withdrawal_terms": {
+						"$ref": "#/components/schemas/WithdrawalTerms",
+						"description": "How money can be withdrawn"
+					},
+					"withdrawals": {
+						"description": "The latest withdrawals, newest first. They are not among the changes.",
+						"items": {
+							"$ref": "#/components/schemas/Withdrawal"
+						},
+						"type": "array"
+					}
+				},
+				"required": [
+					"paid",
+					"available",
+					"waiting",
+					"wait_days",
+					"changes",
+					"withdrawals",
+					"withdrawal_terms"
+				],
+				"type": "object"
+			},
+			"ReferralOfferOutputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/ReferralOfferOutputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"percent": {
+						"description": "What the code takes off a first payment on the web. 0 where nothing can be paid there.",
+						"format": "int64",
+						"type": "integer"
+					}
+				},
+				"required": ["percent"],
+				"type": "object"
+			},
 			"ReferralOutputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -11920,17 +11898,42 @@
 						"readOnly": true,
 						"type": "string"
 					},
+					"balance": {
+						"$ref": "#/components/schemas/ReferralBalance",
+						"description": "What friends' payments brought in. Absent where no plans are sold."
+					},
+					"can_name_inviter": {
+						"description": "Whether this person can still say whose code brought them: nobody is counted for them yet, and they have not paid",
+						"type": "boolean"
+					},
 					"code": {
-						"description": "The code in this person's referral link",
+						"description": "This person's promo code, which is also in their referral link",
 						"type": "string"
+					},
+					"friends": {
+						"description": "The latest people who signed up through the link or paid with the code, newest first",
+						"items": {
+							"$ref": "#/components/schemas/InvitedFriend"
+						},
+						"type": "array"
 					},
 					"joined": {
 						"description": "Accounts that signed up through the link",
 						"format": "int64",
 						"type": "integer"
+					},
+					"percent": {
+						"description": "What the code takes off a friend's first payment. 0 where no plans are sold.",
+						"format": "int64",
+						"type": "integer"
+					},
+					"share_percent": {
+						"description": "The part of that payment that comes to the balance. 0 where no plans are sold.",
+						"format": "int64",
+						"type": "integer"
 					}
 				},
-				"required": ["code", "joined"],
+				"required": ["code", "joined", "percent", "share_percent", "can_name_inviter", "friends"],
 				"type": "object"
 			},
 			"RefreshAnalyticsInputBody": {
@@ -13623,182 +13626,6 @@
 				"required": ["views"],
 				"type": "object"
 			},
-			"ScratchpadInput": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/ScratchpadInput.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"draft_text": {
-						"description": "Only this field becomes post content when explicitly handed off",
-						"maxLength": 50000,
-						"type": "string"
-					},
-					"expected_revision": {
-						"description": "Required when replacing an existing item",
-						"format": "int64",
-						"minimum": 1,
-						"type": "integer"
-					},
-					"media_ids": {
-						"description": "Reference media, never attached to a post",
-						"items": {
-							"type": "string"
-						},
-						"maxItems": 32,
-						"type": ["array", "null"]
-					},
-					"planned_date": {
-						"description": "Tentative date YYYY-MM-DD or empty. Does not schedule a post.",
-						"type": "string"
-					},
-					"reference_ids": {
-						"items": {
-							"type": "string"
-						},
-						"maxItems": 32,
-						"type": ["array", "null"]
-					},
-					"source_author": {
-						"maxLength": 500,
-						"type": "string"
-					},
-					"source_excerpt": {
-						"maxLength": 50000,
-						"type": "string"
-					},
-					"source_url": {
-						"description": "Reference URL, never attached to a post",
-						"maxLength": 4096,
-						"type": "string"
-					},
-					"text": {
-						"description": "Working note visible only to Workspace editors and admins",
-						"maxLength": 50000,
-						"type": "string"
-					},
-					"voice_profile_id": {
-						"type": "string"
-					},
-					"workspace_id": {
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id"],
-				"type": "object"
-			},
-			"ScratchpadItem": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/ScratchpadItem.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"created_at": {
-						"format": "date-time",
-						"type": "string"
-					},
-					"draft_text": {
-						"type": "string"
-					},
-					"id": {
-						"type": "string"
-					},
-					"media_ids": {
-						"items": {
-							"type": "string"
-						},
-						"type": ["array", "null"]
-					},
-					"planned_date": {
-						"type": "string"
-					},
-					"publication_id": {
-						"type": "string"
-					},
-					"reference_ids": {
-						"items": {
-							"type": "string"
-						},
-						"type": ["array", "null"]
-					},
-					"revision": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"source_author": {
-						"type": "string"
-					},
-					"source_excerpt": {
-						"type": "string"
-					},
-					"source_url": {
-						"type": "string"
-					},
-					"text": {
-						"type": "string"
-					},
-					"updated_at": {
-						"format": "date-time",
-						"type": "string"
-					},
-					"voice_profile_id": {
-						"type": "string"
-					},
-					"workspace_id": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"id",
-					"workspace_id",
-					"text",
-					"source_url",
-					"source_author",
-					"source_excerpt",
-					"media_ids",
-					"planned_date",
-					"draft_text",
-					"voice_profile_id",
-					"reference_ids",
-					"revision",
-					"created_at",
-					"updated_at"
-				],
-				"type": "object"
-			},
-			"ScratchpadPage": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/ScratchpadPage.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"items": {
-						"items": {
-							"$ref": "#/components/schemas/ScratchpadItem"
-						},
-						"type": ["array", "null"]
-					},
-					"total": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": ["items", "total"],
-				"type": "object"
-			},
 			"SecurityStatusOutputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -14962,12 +14789,6 @@
 						"readOnly": true,
 						"type": "string"
 					},
-					"ideas": {
-						"items": {
-							"$ref": "#/components/schemas/IdeaTag"
-						},
-						"type": ["array", "null"]
-					},
 					"publications": {
 						"items": {
 							"$ref": "#/components/schemas/PublicationTag"
@@ -14975,7 +14796,7 @@
 						"type": ["array", "null"]
 					}
 				},
-				"required": ["publications", "ideas"],
+				"required": ["publications"],
 				"type": "object"
 			},
 			"TagFields": {
@@ -15035,10 +14856,6 @@
 					"id": {
 						"type": "string"
 					},
-					"idea_count": {
-						"format": "int64",
-						"type": "integer"
-					},
 					"name": {
 						"type": "string"
 					},
@@ -15047,7 +14864,7 @@
 						"type": "integer"
 					}
 				},
-				"required": ["id", "name", "color", "post_count", "idea_count"],
+				"required": ["id", "name", "color", "post_count"],
 				"type": "object"
 			},
 			"TelegramConnectionProgressOutputBody": {
@@ -15693,29 +15510,6 @@
 					}
 				},
 				"required": ["workspace_id", "social_account_id", "timezone"],
-				"type": "object"
-			},
-			"UpdateIdeaGroupInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/UpdateIdeaGroupInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"name": {
-						"maxLength": 100,
-						"minLength": 1,
-						"type": "string"
-					},
-					"workspace_id": {
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id", "name"],
 				"type": "object"
 			},
 			"UpdateMediaFavoriteOutputBody": {
@@ -16728,6 +16522,168 @@
 					}
 				},
 				"required": ["webhooks", "events"],
+				"type": "object"
+			},
+			"WithdrawInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/WithdrawInputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"address": {
+						"description": "The wallet's address on that network",
+						"maxLength": 128,
+						"type": "string"
+					},
+					"amount": {
+						"description": "US cents",
+						"format": "int64",
+						"minimum": 1,
+						"type": "integer"
+					},
+					"coin": {
+						"enum": ["USDT", "USDC"],
+						"type": "string"
+					},
+					"network": {
+						"description": "ID of a network the coin goes out on",
+						"maxLength": 32,
+						"type": "string"
+					},
+					"reauth_grant": {
+						"description": "One-time grant for balance.withdraw",
+						"minLength": 1,
+						"type": "string"
+					}
+				},
+				"required": ["amount", "coin", "network", "address", "reauth_grant"],
+				"type": "object"
+			},
+			"Withdrawal": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/Withdrawal.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"address": {
+						"type": "string"
+					},
+					"amount": {
+						"description": "US cents taken from the balance",
+						"format": "int64",
+						"type": "integer"
+					},
+					"closed_at": {
+						"description": "When it was paid or refused",
+						"format": "date-time",
+						"type": "string"
+					},
+					"coin": {
+						"type": "string"
+					},
+					"created_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"fee": {
+						"description": "US cents of it for the network",
+						"format": "int64",
+						"type": "integer"
+					},
+					"id": {
+						"type": "string"
+					},
+					"network": {
+						"description": "The network's name",
+						"type": "string"
+					},
+					"pay_by": {
+						"description": "When it is paid at the latest",
+						"format": "date-time",
+						"type": "string"
+					},
+					"reason": {
+						"description": "Why it was refused",
+						"type": "string"
+					},
+					"status": {
+						"description": "requested: it is paid by pay_by. refused: the amount is back in the balance.",
+						"enum": ["requested", "paid", "refused"],
+						"type": "string"
+					},
+					"transaction_url": {
+						"description": "The payment's public page",
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"amount",
+					"fee",
+					"coin",
+					"network",
+					"address",
+					"status",
+					"created_at",
+					"pay_by"
+				],
+				"type": "object"
+			},
+			"WithdrawalNetwork": {
+				"additionalProperties": false,
+				"properties": {
+					"coins": {
+						"description": "What goes out on it",
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"fee": {
+						"description": "What the network charges, in US cents. It comes off the amount.",
+						"format": "int64",
+						"type": "integer"
+					},
+					"id": {
+						"type": "string"
+					},
+					"name": {
+						"description": "What wallets and exchanges call it",
+						"type": "string"
+					}
+				},
+				"required": ["id", "name", "coins", "fee"],
+				"type": "object"
+			},
+			"WithdrawalTerms": {
+				"additionalProperties": false,
+				"properties": {
+					"minimum": {
+						"description": "The least that goes out at once, in US cents",
+						"format": "int64",
+						"type": "integer"
+					},
+					"networks": {
+						"items": {
+							"$ref": "#/components/schemas/WithdrawalNetwork"
+						},
+						"type": "array"
+					},
+					"pay_by": {
+						"description": "When a withdrawal of today is paid at the latest",
+						"format": "date-time",
+						"type": "string"
+					}
+				},
+				"required": ["minimum", "pay_by", "networks"],
 				"type": "object"
 			},
 			"WorkspaceAPIKey": {
@@ -18510,9 +18466,19 @@
 							}
 						},
 						"description": "Internal Server Error"
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Gateway"
 					}
 				},
-				"summary": "Disconnect one social destination without revoking its provider grant",
+				"summary": "Disconnect one channel; its sign-in goes too unless other channels use it",
 				"tags": ["Accounts"]
 			},
 			"patch": {
@@ -27827,493 +27793,6 @@
 				"tags": ["System"]
 			}
 		},
-		"/idea-board": {
-			"get": {
-				"operationId": "get-idea-board",
-				"parameters": [
-					{
-						"description": "Workspace ID",
-						"explode": false,
-						"in": "query",
-						"name": "workspace_id",
-						"required": true,
-						"schema": {
-							"description": "Workspace ID",
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/IdeaBoard"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "List the Ideas board columns and placements",
-				"tags": ["Ideas board"]
-			}
-		},
-		"/idea-board/groups": {
-			"post": {
-				"operationId": "create-idea-group",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/CreateIdeaGroupInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/IdeaGroup"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Add a column at the end of the board",
-				"tags": ["Ideas board"]
-			}
-		},
-		"/idea-board/groups/order": {
-			"post": {
-				"operationId": "order-idea-groups",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/OrderIdeaGroupsInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/IdeaBoard"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Reorder the columns",
-				"tags": ["Ideas board"]
-			}
-		},
-		"/idea-board/groups/{id}": {
-			"delete": {
-				"operationId": "delete-idea-group",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"explode": false,
-						"in": "query",
-						"name": "workspace_id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Delete a column; its ideas go to Unassigned",
-				"tags": ["Ideas board"]
-			},
-			"patch": {
-				"operationId": "update-idea-group",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/UpdateIdeaGroupInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/IdeaGroup"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Rename a column",
-				"tags": ["Ideas board"]
-			}
-		},
-		"/idea-board/place": {
-			"post": {
-				"operationId": "place-ideas",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/PlaceIdeasInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/IdeaBoard"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Set the ideas a column holds and their order",
-				"tags": ["Ideas board"]
-			}
-		},
 		"/inbox/summary": {
 			"get": {
 				"operationId": "inbox-summary",
@@ -29056,6 +28535,16 @@
 						"required": true,
 						"schema": {
 							"description": "Filter by workspace ID",
+							"type": "string"
+						}
+					},
+					{
+						"description": "Only this media ID within the selected workspace and library filters",
+						"explode": false,
+						"in": "query",
+						"name": "media_id",
+						"schema": {
+							"description": "Only this media ID within the selected workspace and library filters",
 							"type": "string"
 						}
 					},
@@ -36409,7 +35898,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Read your referral code and how many accounts joined through it",
+				"summary": "Read your promo code, who joined through it and the balance it brought in",
 				"tags": ["Referrals"]
 			}
 		},
@@ -36481,7 +35970,181 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Record that your new account signed up through a referral link",
+				"summary": "Record whose code brought you, before your first payment",
+				"tags": ["Referrals"]
+			}
+		},
+		"/referrals/offers/{code}": {
+			"get": {
+				"operationId": "get-referral-offer",
+				"parameters": [
+					{
+						"description": "The code from the referral link",
+						"in": "path",
+						"name": "code",
+						"required": true,
+						"schema": {
+							"description": "The code from the referral link",
+							"maxLength": 32,
+							"minLength": 4,
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ReferralOfferOutputBody"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"security": [],
+				"summary": "Read what a promo code takes off, without signing in",
+				"tags": ["Referrals"]
+			}
+		},
+		"/referrals/withdrawals": {
+			"post": {
+				"description": "Asks for a payment in USDT or USDC. The amount leaves the balance at once and is sent by hand, by the day in pay_by.",
+				"operationId": "withdraw-balance",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/WithdrawInputBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Withdrawal"
+								}
+							}
+						},
+						"description": "Created"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unauthorized"
+					},
+					"402": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Payment Required"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "Withdraw from your balance",
 				"tags": ["Referrals"]
 			}
 		},
@@ -37451,799 +37114,6 @@
 				"tags": ["Saved views"]
 			}
 		},
-		"/scratchpad": {
-			"get": {
-				"operationId": "list-scratchpad",
-				"parameters": [
-					{
-						"explode": false,
-						"in": "query",
-						"name": "workspace_id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"explode": false,
-						"in": "query",
-						"name": "search",
-						"schema": {
-							"maxLength": 500,
-							"type": "string"
-						}
-					},
-					{
-						"description": "Inclusive start date YYYY-MM-DD",
-						"explode": false,
-						"in": "query",
-						"name": "planned_from",
-						"schema": {
-							"description": "Inclusive start date YYYY-MM-DD",
-							"type": "string"
-						}
-					},
-					{
-						"description": "Inclusive end date YYYY-MM-DD",
-						"explode": false,
-						"in": "query",
-						"name": "planned_to",
-						"schema": {
-							"description": "Inclusive end date YYYY-MM-DD",
-							"type": "string"
-						}
-					},
-					{
-						"explode": false,
-						"in": "query",
-						"name": "limit",
-						"schema": {
-							"default": 50,
-							"format": "int64",
-							"maximum": 200,
-							"minimum": 1,
-							"type": "integer"
-						}
-					},
-					{
-						"explode": false,
-						"in": "query",
-						"name": "offset",
-						"schema": {
-							"format": "int64",
-							"minimum": 0,
-							"type": "integer"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ScratchpadPage"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					},
-					"503": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Service Unavailable"
-					}
-				},
-				"summary": "Search working notes and inspiration shared with Workspace editors",
-				"tags": ["Scratchpad"]
-			},
-			"post": {
-				"operationId": "create-scratchpad-item",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/ScratchpadInput"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ScratchpadItem"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					},
-					"503": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Service Unavailable"
-					}
-				},
-				"summary": "Save working material without creating a post",
-				"tags": ["Scratchpad"]
-			}
-		},
-		"/scratchpad/drafts/{id}": {
-			"post": {
-				"operationId": "link-scratchpad-draft",
-				"parameters": [
-					{
-						"description": "Existing draft post ID",
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"description": "Existing draft post ID",
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/LinkScratchpadDraftInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ScratchpadItem"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					},
-					"503": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Service Unavailable"
-					}
-				},
-				"summary": "Link an existing draft to Scratchpad without changing the post",
-				"tags": ["Scratchpad"]
-			}
-		},
-		"/scratchpad/{id}": {
-			"delete": {
-				"operationId": "delete-scratchpad-item",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"explode": false,
-						"in": "query",
-						"name": "workspace_id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"explode": false,
-						"in": "query",
-						"name": "expected_revision",
-						"required": true,
-						"schema": {
-							"format": "int64",
-							"minimum": 1,
-							"type": "integer"
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					},
-					"503": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Service Unavailable"
-					}
-				},
-				"summary": "Delete a Scratchpad item and keep its linked post",
-				"tags": ["Scratchpad"]
-			},
-			"get": {
-				"operationId": "get-scratchpad-item",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"explode": false,
-						"in": "query",
-						"name": "workspace_id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ScratchpadItem"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					},
-					"503": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Service Unavailable"
-					}
-				},
-				"summary": "Read a Scratchpad item",
-				"tags": ["Scratchpad"]
-			},
-			"put": {
-				"operationId": "update-scratchpad-item",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/ScratchpadInput"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ScratchpadItem"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					},
-					"503": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Service Unavailable"
-					}
-				},
-				"summary": "Replace a Scratchpad item at its expected revision",
-				"tags": ["Scratchpad"]
-			}
-		},
-		"/scratchpad/{id}/draft": {
-			"post": {
-				"operationId": "create-scratchpad-draft",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/CreateScratchpadDraftInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ScratchpadItem"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					},
-					"503": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Service Unavailable"
-					}
-				},
-				"summary": "Create one post draft from draft text only, or return the existing link",
-				"tags": ["Scratchpad"]
-			}
-		},
 		"/snippets": {
 			"get": {
 				"operationId": "list-snippets",
@@ -39177,7 +38047,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "List the workspace's tags with their post and idea counts",
+				"summary": "List the workspace's tags with their post counts",
 				"tags": ["Tags"]
 			},
 			"post": {
@@ -39356,106 +38226,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "List which posts and ideas carry which tags",
-				"tags": ["Tags"]
-			}
-		},
-		"/tags/ideas/{id}": {
-			"put": {
-				"operationId": "set-idea-tags",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/SetTagsInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/TagAssignments"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Set the tags an idea carries",
+				"summary": "List which posts carry which tags",
 				"tags": ["Tags"]
 			}
 		},
@@ -39645,7 +38416,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Delete a tag and take it off every post and idea",
+				"summary": "Delete a tag and take it off every post",
 				"tags": ["Tags"]
 			},
 			"patch": {
@@ -42605,6 +41376,138 @@
 				"tags": ["Workspaces"]
 			}
 		},
+		"/workspaces/{id}/plan/balance": {
+			"post": {
+				"description": "Uses what friends' payments brought in, at the plan's monthly price. A subscription is charged that much later; without one the plan starts now and ends when the months are over.",
+				"operationId": "pay-plan-from-balance",
+				"parameters": [
+					{
+						"description": "Workspace ID",
+						"in": "path",
+						"name": "id",
+						"required": true,
+						"schema": {
+							"description": "Workspace ID",
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/PlanFromBalanceInputBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PlanBody"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"402": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Payment Required"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					},
+					"501": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Implemented"
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Gateway"
+					}
+				},
+				"summary": "Pay for months of a plan from your balance",
+				"tags": ["Workspaces"]
+			}
+		},
 		"/workspaces/{id}/plan/billing-email": {
 			"put": {
 				"description": "Stores the organization's billing email. Needs workspace admin access.",
@@ -43285,7 +42188,7 @@
 					"content": {
 						"application/json": {
 							"schema": {
-								"$ref": "#/components/schemas/PlanOrder"
+								"$ref": "#/components/schemas/PlanCheckoutInputBody"
 							}
 						}
 					},

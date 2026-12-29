@@ -642,6 +642,12 @@ export const selectedContract = {
           },
           {
             in: "query",
+            name: "media_id",
+            required: false,
+            type: "string",
+          },
+          {
+            in: "query",
             name: "filter",
             required: false,
             type: "string",
@@ -2901,7 +2907,7 @@ export const selectedContract = {
       synthetic: false,
     },
   ],
-  checksum: "8f8d5f7d263a9884f119eac8447316666faf7eb9ea8038a275ae50e52578e39e",
+  checksum: "7f4aad66d822167e4d463a00799a637c527504b05f5d407d87a4002c8d967f32",
   findings: [
     {
       code: "selector-metadata-missing",

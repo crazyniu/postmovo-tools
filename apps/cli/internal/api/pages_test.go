@@ -33,6 +33,7 @@ func TestAllPagesAreReadInEveryStyleOfTheAPI(t *testing.T) {
 	pages := map[string]string{"": `{"id":"1"},{"id":"2"}`, "c2": `{"id":"2"},{"id":"3"}`, "c3": `{"id":"4"}`}
 	next := map[string]string{"": "c2", "c2": "c3"}
 	byOffset := map[string]string{"": `{"id":"1"},{"id":"2"}`, "0": `{"id":"1"},{"id":"2"}`, "2": `{"id":"3"},{"id":"4"}`}
+	moved := map[string]string{"": `{"id":"1"},{"id":"2"}`, "2": `{"id":"1"},{"id":"2"}`, "4": `{"id":"3"},{"id":"4"}`}
 	for _, test := range []struct {
 		name, path, want string
 		requests         int
@@ -50,12 +51,25 @@ func TestAllPagesAreReadInEveryStyleOfTheAPI(t *testing.T) {
 			cursor := query.Get("cursor")
 			_, _ = fmt.Fprintf(w, `{"items":[%s],"next_cursor":%q,"has_more":true,"sync":[7]}`, pages[cursor], next[cursor])
 		}},
-		{"posts of the analytics", "/list", `{"publications":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"summary":1}`, 3, func(w http.ResponseWriter, query url.Values, _ int) {
+		{"workspace log entries", "/workspaces/ws-1/logs", `{"entries":[{"kind":"webhook","id":"1"},{"kind":"tool","id":"1"},{"kind":"publishing","id":"2"}]}`, 2, func(w http.ResponseWriter, query url.Values, _ int) {
+			if query.Get("cursor") == "" {
+				_, _ = w.Write([]byte(`{"entries":[{"kind":"webhook","id":"1"}],"next_cursor":"c2"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"entries":[{"kind":"webhook","id":"1"},{"kind":"tool","id":"1"},{"kind":"publishing","id":"2"}]}`))
+		}},
+		{"posts of the analytics", "/list", `{"content":["",2,"c2",2,"c3",2],"publications":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"summary":1}`, 3, func(w http.ResponseWriter, query url.Values, _ int) {
 			cursor := query.Get("cursor")
-			_, _ = fmt.Fprintf(w, `{"publications":[%s],"publication_next_cursor":%q,"summary":1}`, pages[cursor], next[cursor])
+			_, _ = fmt.Fprintf(w, `{"content":[%q,2],"content_next_cursor":%[3]q,"publications":[%[2]s],"publication_next_cursor":%[3]q,"summary":1}`, cursor, pages[cursor], next[cursor])
 		}},
 		{"offset with a total", "/list", `{"media":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"total":4}`, 2, func(w http.ResponseWriter, query url.Values, _ int) {
 			_, _ = fmt.Fprintf(w, `{"media":[%s],"total":4}`, byOffset[query.Get("offset")])
+		}},
+		{"offset with a total and a page that only repeats", "/list", `{"media":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"total":6}`, 3, func(w http.ResponseWriter, query url.Values, _ int) {
+			_, _ = fmt.Fprintf(w, `{"media":[%s],"total":6}`, moved[query.Get("offset")])
+		}},
+		{"offset with a total that is never reached", "/list", `{"media":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"total":9}`, 3, func(w http.ResponseWriter, query url.Values, _ int) {
+			_, _ = fmt.Fprintf(w, `{"media":[%s],"total":9}`, byOffset[query.Get("offset")])
 		}},
 		{"offset without a total", "/list?offset=0", `{"items":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}]}`, 3, func(w http.ResponseWriter, query url.Values, _ int) {
 			_, _ = fmt.Fprintf(w, `{"items":[%s]}`, byOffset[query.Get("offset")])
@@ -120,10 +134,46 @@ func TestALongListSurvivesTheRequestLimitAndABrokenPage(t *testing.T) {
 }
 
 func TestARepeatedCursorStopsTheList(t *testing.T) {
-	client, _ := listServer(t, func(w http.ResponseWriter, _ url.Values, _ int) {
-		_, _ = w.Write([]byte(`{"items":[1],"next_cursor":"same"}`))
-	})
-	if err := client.GetJSON(WithAllPages(t.Context()), "/list", new(json.RawMessage)); err == nil {
-		t.Error("a repeated cursor was accepted")
+	for name, next := range map[string]map[string]string{
+		"the same page": {"": "a", "a": "a"},
+		"a longer ring": {"": "a", "a": "b", "b": "c", "c": "a"},
+	} {
+		for _, inHeader := range []bool{false, true} {
+			client, requests := listServer(t, func(w http.ResponseWriter, query url.Values, request int) {
+				cursor := next[query.Get("cursor")]
+				if inHeader {
+					w.Header().Set("X-Next-Cursor", cursor)
+					_, _ = fmt.Fprintf(w, `[%d]`, request)
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"items":[%d],"next_cursor":%q}`, request, cursor)
+			})
+			if err := client.GetJSON(WithAllPages(t.Context()), "/list", new(json.RawMessage)); err == nil || *requests != len(next) {
+				t.Errorf("%s, header %v: %v after %d requests", name, inHeader, err, *requests)
+			}
+		}
+	}
+}
+
+func TestAWrongLaterPageIsNotTheEndOfTheList(t *testing.T) {
+	for name, page := range map[string]string{
+		"no items":         `{"ok":true}`,
+		"items of no list": `{"items":{"id":"2"}}`,
+		"another list":     `{"links":[{"id":"2"}]}`,
+		"a bare list":      `[{"id":"2"}]`,
+		"null":             `null`,
+		"a numeric cursor": `{"items":[{"id":"2"}],"next_cursor":3}`,
+	} {
+		client, _ := listServer(t, func(w http.ResponseWriter, query url.Values, _ int) {
+			if query.Get("cursor") == "" {
+				_, _ = w.Write([]byte(`{"items":[{"id":"1"}],"next_cursor":"c2"}`))
+				return
+			}
+			_, _ = w.Write([]byte(page))
+		})
+		var got json.RawMessage
+		if err := client.GetJSON(WithAllPages(t.Context()), "/list", &got); err == nil {
+			t.Errorf("%s: read %s", name, got)
+		}
 	}
 }

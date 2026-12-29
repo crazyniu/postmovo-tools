@@ -95,7 +95,6 @@ func (c *Client) ListMedia(ctx context.Context, workspaceID string, limit int, f
 	}
 	var out struct {
 		Media []MediaListItem `json:"media"`
-		Total int             `json:"total"`
 	}
 	if err := c.GetJSON(ctx, "/api/v1/media?"+v.Encode(), &out); err != nil {
 		return nil, err
@@ -113,8 +112,14 @@ func (c *Client) FindMediaIDs(ctx context.Context, workspaceID string, ids []str
 		pending[id] = true
 	}
 	found := make(map[string]bool, len(pending))
+	filters := url.Values{}
+	if len(pending) == 1 {
+		// Older servers ignore this filter, so keep paging and checking the IDs.
+		filters.Set("media_id", ids[0])
+	}
 	for offset := 0; len(pending) > 0; offset += pageSize {
-		page, err := c.ListMedia(ctx, workspaceID, pageSize, url.Values{"offset": {strconv.Itoa(offset)}})
+		filters.Set("offset", strconv.Itoa(offset))
+		page, err := c.ListMedia(ctx, workspaceID, pageSize, filters)
 		if err != nil {
 			return nil, err
 		}

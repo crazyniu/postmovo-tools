@@ -37,7 +37,7 @@ func newCommandServer(t *testing.T, routes map[string]string) *commandServer {
 		"GET /workspaces":               `[{"id":"ws-1","name":"Production"}]`,
 		"GET /workspaces/ws-1/settings": `{"timezone":"UTC"}`,
 		"GET /accounts":                 `[{"id":"acc-1","slug":"news","platform":"discord","account_username":"News","is_active":true},{"id":"acc-2","slug":"videos","platform":"youtube","account_username":"Videos","is_active":true,"needs_reconnect":true}]`,
-		"GET /tags":                     `{"tags":[{"id":"tag-1","name":"Launch","color":"blue","post_count":2,"idea_count":0}]}`,
+		"GET /tags":                     `{"tags":[{"id":"tag-1","name":"Launch","color":"blue","post_count":2}]}`,
 	}, status: map[string]int{}}
 	for route, answer := range routes {
 		server.routes[route] = answer
@@ -242,11 +242,6 @@ func TestQueueAndLibraryCommandsUseNames(t *testing.T) {
 		"POST /accounts/acc-1/queue/pause":            `{"paused":true,"moved":0,"not_moved":0}`,
 		"PUT /tags/publications/post-1":               `{}`,
 		"PATCH /tags/tag-1":                           `{"id":"tag-1","name":"Release","color":"blue"}`,
-		"GET /idea-board":                             `{"groups":[{"id":"col-1","name":"Filming"}],"placements":[{"group_id":"col-1","item_id":"idea-1"}]}`,
-		"GET /scratchpad":                             `{"items":[{"id":"idea-1","text":"Behind the scenes"},{"id":"idea-2","text":"Interview"}],"total":2}`,
-		"POST /scratchpad":                            `{"id":"idea-3"}`,
-		"POST /idea-board/place":                      `{}`,
-		"PUT /tags/ideas/idea-3":                      `{}`,
 		"GET /post-templates":                         `{"templates":[{"id":"tpl-1","title":"Launch","body":"New: {{thing}}"}]}`,
 		"PATCH /post-templates/tpl-1":                 `{"id":"tpl-1","title":"Release"}`,
 	})
@@ -262,13 +257,6 @@ func TestQueueAndLibraryCommandsUseNames(t *testing.T) {
 	mustContain(t, run("queue", "pause", "news"), "paused")
 	run("tag", "set", "launch", "--post-id", "post-1")
 	run("tag", "update", "launch", "--name", "Release")
-	filming := run("idea", "list", "--column", "filming")
-	mustContain(t, filming, "Behind the scenes", "Filming")
-	if strings.Contains(filming, "Interview") {
-		t.Errorf("other columns listed:\n%s", filming)
-	}
-	run("idea", "create", "Tour", "--content", "Come in", "--column", "Filming", "--tags", "Launch")
-	run("idea", "move", "idea-1", "--column", "Unassigned")
 	run("template", "update", "tpl-1", "--title", "Release")
 
 	got := make([]string, 0, len(server.writes))
@@ -281,10 +269,6 @@ func TestQueueAndLibraryCommandsUseNames(t *testing.T) {
 		`POST /accounts/acc-1/queue/pause null`,
 		`PUT /tags/publications/post-1 {"tag_ids":["tag-1"]}`,
 		`PATCH /tags/tag-1 {"color":"blue","name":"Release"}`,
-		`POST /scratchpad {"draft_text":"Come in","text":"Tour"}`,
-		`POST /idea-board/place {"group_id":"col-1","item_ids":["idea-3"]}`,
-		`PUT /tags/ideas/idea-3 {"tag_ids":["tag-1"]}`,
-		`POST /idea-board/place {"group_id":"","item_ids":["idea-1"]}`,
 		`PATCH /post-templates/tpl-1 {"body":"New: {{thing}}","title":"Release"}`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

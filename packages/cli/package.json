@@ -1,6 +1,6 @@
 {
   "name": "postmovo",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Install and run the PostMovo CLI and MCP proxy from npm. Downloads verified release binaries from postmovo.com.",
   "keywords": [
     "cli",
@@ -57,6 +57,6 @@
     "node": ">=20"
   },
   "postmovo": {
-    "releaseTag": "cli-v1.2.2"
+    "releaseTag": "cli-v1.2.3"
   }
 }

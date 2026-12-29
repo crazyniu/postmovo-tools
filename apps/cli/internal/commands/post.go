@@ -197,8 +197,8 @@ func listMoment(flag, value, timezone string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
-	if day, err := time.ParseInLocation(time.DateOnly, value, schedule.MustLoadLocation(timezone)); err == nil {
-		return day.Format(time.RFC3339), nil
+	if day, err := time.Parse(time.DateOnly, value); err == nil {
+		return schedule.StartOfDay(day, schedule.MustLoadLocation(timezone)).Format(time.RFC3339), nil
 	}
 	if _, err := time.Parse(time.RFC3339, value); err != nil {
 		return "", fmt.Errorf("--%s must be YYYY-MM-DD or an RFC 3339 time", flag)

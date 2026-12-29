@@ -348,6 +348,12 @@ export const generatedActionRequestMappers = [
         },
         {
           in: "query",
+          name: "media_id",
+          required: false,
+          type: "string",
+        },
+        {
+          in: "query",
           name: "filter",
           required: false,
           type: "string",
