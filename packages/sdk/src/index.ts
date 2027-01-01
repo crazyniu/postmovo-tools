@@ -14,6 +14,7 @@ export {
   type VariantOutcomeState,
 } from "./outcomes.js";
 export { PostMovo } from "./postmovo.js";
+export type { CreatePostOptions } from "./resources/posts.js";
 export type {
   DestinationOptionGroups,
   InboxListQuery,

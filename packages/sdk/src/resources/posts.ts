@@ -19,6 +19,11 @@ export interface ValidateOptions {
   throwOnInvalid?: boolean | undefined;
 }
 
+export interface CreatePostOptions {
+  /** A name of your own for this post. Repeating the call with it returns the same draft. */
+  idempotencyKey?: string | undefined;
+}
+
 export class Posts {
   readonly #http: HttpClient;
 
@@ -35,8 +40,10 @@ export class Posts {
   }
 
   /** Saves a draft. Nothing goes out before `schedule` or `publishNow`. */
-  async create(input: CreatePostInput): Promise<Post> {
-    return this.#http.post("/publications", input);
+  async create(input: CreatePostInput, options: CreatePostOptions = {}): Promise<Post> {
+    const key = options.idempotencyKey?.trim();
+    const named = key ? { headers: { "Idempotency-Key": key }, repeatable: true } : {};
+    return this.#http.post("/publications", input, named);
   }
 
   async update(id: string, input: UpdatePostInput): Promise<Post> {
@@ -49,7 +56,8 @@ export class Posts {
   }
 
   async validate(id: string, options: ValidateOptions = {}): Promise<PostValidation> {
-    const result = await this.#http.post<PostValidation>(postPath(id, "/validate"), {});
+    const path = postPath(id, "/validate");
+    const result = await this.#http.post<PostValidation>(path, {}, { repeatable: true });
     if (options.throwOnInvalid && !result.valid) {
       const messages = (result.issues ?? []).map(({ message }) => message).filter(Boolean);
       throw invalid(messages.join("; ") || "The post cannot go out as it is.", result);
@@ -83,7 +91,7 @@ export class Posts {
   /** Replaces all variants of the post, so send every one that shall stay. */
   async upsertVariants(id: string, revision: number, variants: PostVariantInput[]): Promise<Post> {
     const body = { expected_revision: revision, renditions: variants };
-    return this.#http.put(postPath(id, "/renditions"), body);
+    return this.#http.put(postPath(id), body);
   }
 
   async deleteVariant(

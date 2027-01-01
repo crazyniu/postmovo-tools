@@ -331,6 +331,10 @@ func TestImportChecksEveryRowAndRepeatsSafely(t *testing.T) {
 	if strings.Join(paths, " ") != "/publications /tags/publications/post-1 /publications/post-1/schedule /publications /publications/post-1/queue /publications /publications" {
 		t.Errorf("paths = %v", paths)
 	}
+	// The server refuses this revision when somebody has changed the post since.
+	if revision := fmt.Sprint(server.writes[4].body["expected_revision"]); revision != "1" {
+		t.Errorf("the queue got revision %s of a post that was created as 1", revision)
+	}
 	if len(first) != 4 {
 		t.Fatalf("equal rows share a key: %v", first)
 	}
@@ -344,6 +348,24 @@ func TestImportChecksEveryRowAndRepeatsSafely(t *testing.T) {
 		if strings.HasSuffix(write.path, "/queue") {
 			t.Error("a post that has its time was queued again")
 		}
+	}
+}
+
+// The server refuses a tag that is named twice and more than 50, which would leave a post
+// without its tags behind.
+func TestImportChecksTheTagsOfARow(t *testing.T) {
+	tags, names := make([]contentTag, maxTagsPerPost+1), make([]string, maxTagsPerPost+1)
+	for i := range tags {
+		tags[i] = contentTag{ID: fmt.Sprintf("tag-%d", i), Name: fmt.Sprintf("Shop %d", i)}
+		names[i] = tags[i].Name
+	}
+	row := importRow{Text: "Bread"}
+	if err := row.resolve("UTC", map[string]string{"tags": "Shop 1;shop 1;tag-1;Shop 2"}, nil, tags, nil); err != nil || strings.Join(row.TagIDs, " ") != "tag-1 tag-2" {
+		t.Errorf("err = %v, tags = %v", err, row.TagIDs)
+	}
+	err := row.resolve("UTC", map[string]string{"tags": strings.Join(names, ";")}, nil, tags, nil)
+	if err == nil || !strings.Contains(err.Error(), "at most 50 tags") {
+		t.Errorf("err = %v", err)
 	}
 }
 

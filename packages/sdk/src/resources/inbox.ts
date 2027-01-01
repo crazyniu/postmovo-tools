@@ -45,6 +45,7 @@ export class Inbox {
 
   /** Answers, hides or likes. Send the same `client_operation_id` when repeating a reply. */
   async act(itemId: string, input: InboxActionInput): Promise<InboxActionResult> {
-    return this.#http.post(`/engagement/${segment(itemId)}/actions`, input);
+    const repeatable = Boolean(input.client_operation_id?.trim());
+    return this.#http.post(`/engagement/${segment(itemId)}/actions`, input, { repeatable });
   }
 }

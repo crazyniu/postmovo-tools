@@ -2,6 +2,7 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -132,11 +133,21 @@ func storesOf(cfg *config.Settings) auth.Stores {
 
 const givenToken = "flag/env"
 
+// serverOf is the server a profile was made for, and its key and workspace with it.
+func serverOf(profile config.Profile) string {
+	return cmp.Or(strings.TrimSpace(profile.Instance), config.DefaultInstance)
+}
+
 // tokenOf is the key the commands use and the store it comes from. The store
-// is named also when there is no key in it.
+// is named also when there is no key in it. A stored key goes only to the server
+// that gave it, also when this one command names another.
 func tokenOf(cfg *config.Settings) (token, store string, err error) {
 	if cfg.Token != "" {
 		return cfg.Token, givenToken, nil
+	}
+	if own := serverOf(cfg.Profile); !sameServer(own, cfg.Instance) {
+		return "", "", fmt.Errorf("%w\nThe key of the profile %s is for %s. For %s add a profile with `postmovo instance add <name> <address>`",
+			auth.ErrSignInNeeded, cfg.ProfileName, own, cfg.Instance)
 	}
 	token, from, err := storesOf(cfg).Token(cfg.ProfileName)
 	if from != nil {
@@ -183,14 +194,34 @@ func signedInFor(cmd *cobra.Command) (*config.Settings, *api.Client, string, *wo
 	if err != nil {
 		return nil, nil, "", nil, err
 	}
+	settings, err := settingsIn(cmd, cfg, client, workspaceID)
+	return cfg, client, workspaceID, settings, err
+}
+
+// signedInForPost is signedInFor the workspace of a post, whichever one is
+// chosen: the times, channels and files of a post are those of its workspace.
+func signedInForPost(cmd *cobra.Command, postID string) (*config.Settings, *api.Client, *api.Publication, *workspaceSettings, error) {
+	cfg, client, err := signedInRuntime(cmd)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	post, err := client.ReadPublication(cmd.Context(), postID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	settings, err := settingsIn(cmd, cfg, client, post.WorkspaceID)
+	return cfg, client, post, settings, err
+}
+
+func settingsIn(cmd *cobra.Command, cfg *config.Settings, client *api.Client, workspaceID string) (*workspaceSettings, error) {
 	settings, err := readWorkspaceSettings(cmd.Context(), client, workspaceID)
 	if err != nil {
-		return nil, nil, "", nil, err
+		return nil, err
 	}
 	if schedule.Location(settings.Timezone) == nil {
 		settings.Timezone = cfg.Profile.Timezone
 	}
-	return cfg, client, workspaceID, settings, nil
+	return settings, nil
 }
 
 // errNoWorkspace is told apart from other failures by commands that can do
@@ -201,6 +232,9 @@ var errNoWorkspace = errors.New("no workspace is chosen: run `postmovo workspace
 // when the profile does not know the ID yet.
 func chosenWorkspaceID(ctx context.Context, cfg *config.Settings, client *api.Client) (string, error) {
 	wanted, profile := cfg.Workspace, cfg.Profile
+	if !sameServer(serverOf(profile), cfg.Instance) {
+		profile.WorkspaceID, profile.WorkspaceName = "", ""
+	}
 	if wanted == "" || wanted == profile.WorkspaceID || wanted == profile.WorkspaceName {
 		if profile.WorkspaceID != "" {
 			return profile.WorkspaceID, nil

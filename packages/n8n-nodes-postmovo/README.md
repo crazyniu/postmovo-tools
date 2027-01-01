@@ -29,7 +29,8 @@ The node starts nothing by itself. Use n8n's Schedule or Webhook trigger; PostMo
 
 ## Good to know
 
-- **Repeating is safe.** Operations that change a post, upload a file or make a link carry an `Idempotency-Key`. When n8n tries the same run again, PostMovo answers with what it has already made. For a repetition in another run, put the ID of the event that started it into **Idempotency Key**.
+- **Repeating is safe.** Operations that change a post, upload a file or make a link carry an `Idempotency-Key`. When n8n tries the same run again, PostMovo answers with what it has already made. For a repetition in another run, put the ID of the event that started it into **Idempotency Key**, and give the same **Expected Revision**.
+- **One workspace at a time.** A post is changed only when it is in the chosen workspace, also when the key opens others.
 - **Several items.** Each item is a request of its own. With **On Error → Continue** a failed item gives an `error`, and the others go on.
 - **Errors** name the status and the `X-Request-ID`. Tell it to support.
 

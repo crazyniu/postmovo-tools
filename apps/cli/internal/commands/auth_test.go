@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -184,6 +185,34 @@ func TestAKeyDoesNotFollowAProfileToAnotherServer(t *testing.T) {
 	}
 	if settings, _ := os.ReadFile(filepath.Join(os.Getenv("POSTMOVO_CONFIG_DIR"), "config.toml")); strings.Contains(string(settings), "ws-1") {
 		t.Errorf("the old workspace stays:\n%s", settings)
+	}
+}
+
+func TestAStoredKeyIsNotSentToAServerNamedForOneCommand(t *testing.T) {
+	address := signedIn(t, "work")
+	asked := 0
+	stranger := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		t.Errorf("another server was asked with %q", r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer stranger.Close()
+	if _, err := runForOutput(t, "--instance", stranger.URL, "workspace", "list"); err == nil || !strings.Contains(err.Error(), address) {
+		t.Errorf("err = %v, want the server of the key", err)
+	}
+	var messages bytes.Buffer
+	if code := runMCP(t.Context(), "test", []string{"--instance", stranger.URL}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"), io.Discard, &messages); code != 1 {
+		t.Errorf("the bridge ended with %d: %s", code, messages.String())
+	}
+	if out := mustRunRoot(t, "--instance", stranger.URL, "--json", "auth", "status"); !strings.Contains(out, `"token": false`) {
+		t.Errorf("status = %s", out)
+	}
+	mustContain(t, mustRunRoot(t, "--instance", address+"/", "workspace", "list"), "My workspace")
+	if _, err := runForOutput(t, "--instance", stranger.URL, "--token", "theirs", "post", "list"); !errors.Is(err, errNoWorkspace) {
+		t.Errorf("err = %v, want that the workspace of the profile means nothing there", err)
+	}
+	if asked > 0 {
+		t.Errorf("%d requests", asked)
 	}
 }
 

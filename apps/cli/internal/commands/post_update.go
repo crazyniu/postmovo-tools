@@ -38,11 +38,7 @@ func postUpdateCommand() *cobra.Command {
 			if err := oneOf("--content-profile", profile, contentProfiles...); err != nil {
 				return err
 			}
-			cfg, client, workspaceID, settings, err := signedInFor(cmd)
-			if err != nil {
-				return err
-			}
-			post, err := client.ReadPublication(cmd.Context(), args[0])
+			cfg, client, post, settings, err := signedInForPost(cmd, args[0])
 			if err != nil {
 				return err
 			}
@@ -70,14 +66,14 @@ func postUpdateCommand() *cobra.Command {
 				change.fields["clear_schedule"] = true
 			}
 			if cmd.Flags().Changed("accounts") {
-				ids, _, err := channelsNamed(cmd, client, workspaceID, commaParts(accounts))
+				ids, _, err := channelsNamed(cmd, client, post.WorkspaceID, commaParts(accounts))
 				if err != nil {
 					return err
 				}
 				change.accounts = append([]string{}, ids...)
 			}
 			if someFlagSet(cmd, "media", "media-alt") {
-				if change.media, err = media.prepare(cmd, client, workspaceID); err != nil {
+				if change.media, err = media.prepare(cmd, client, post.WorkspaceID); err != nil {
 					return err
 				}
 				change.newMedia = true
@@ -91,7 +87,7 @@ func postUpdateCommand() *cobra.Command {
 				return err
 			}
 			if when.queue {
-				raw, queued, err := giveQueueTimes(cmd, client, workspaceID, post)
+				raw, queued, err := giveQueueTimes(cmd, client, post)
 				if err != nil {
 					return err
 				}

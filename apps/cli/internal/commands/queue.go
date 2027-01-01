@@ -174,7 +174,7 @@ func readPostTime(cfg *config.Settings, raw, timezone string) (postTime, error) 
 func (when postTime) plan(createCtx context.Context, cmd *cobra.Command, client *api.Client, post *api.Publication) (*api.Publication, error) {
 	switch {
 	case when.queue:
-		if err := queueNewPost(cmd, client, post.ID); err != nil {
+		if err := queueNewPost(cmd, client, post); err != nil {
 			return nil, fmt.Errorf("draft created (post %s), but adding it to the queue failed: %w\nTry again: postmovo post queue %s\nDo not create the post again; that makes another draft", post.ID, err, post.ID)
 		}
 	case when.at != nil:
@@ -222,66 +222,66 @@ func printQueueTimes(cfg *config.Settings, raw any, queued *queuedPost) error {
 
 // queueNewPost adds a post that was just created to the queue. Adding takes no
 // request key, so the post is read first: a request that is sent again leaves
-// one that already has its times alone.
-func queueNewPost(cmd *cobra.Command, client *api.Client, postID string) error {
-	post, err := client.ReadPublication(cmd.Context(), postID)
-	if err != nil || post.Status != "draft" {
+// one that already has its times alone. Only the post as it was created is
+// added: somebody may have taken it back and changed it between two requests.
+func queueNewPost(cmd *cobra.Command, client *api.Client, created *api.Publication) error {
+	current, err := client.ReadPublication(cmd.Context(), created.ID)
+	if err != nil || current.Status != "draft" {
 		return err
 	}
-	_, _, err = queuePost(cmd, client, post)
+	_, _, err = queuePost(cmd, client, created)
 	return err
 }
 
 // giveQueueTimes gives every channel of a post the next free time in its own
 // queue: a draft joins the queue, a scheduled post moves.
-func giveQueueTimes(cmd *cobra.Command, client *api.Client, workspaceID string, post *api.Publication) (any, *queuedPost, error) {
+func giveQueueTimes(cmd *cobra.Command, client *api.Client, post *api.Publication) (any, *queuedPost, error) {
 	if post.Status != "scheduled" {
 		return queuePost(cmd, client, post)
 	}
-	accountIDs := make([]string, 0, len(post.Renditions))
-	for _, rendition := range post.Renditions {
-		if rendition.Status != "published" {
-			accountIDs = append(accountIDs, rendition.SocialAccountID)
-		}
-	}
-	if len(accountIDs) == 0 {
+	waiting := slices.DeleteFunc(slices.Clone(post.Renditions), func(version api.Rendition) bool { return !waits(version) })
+	if len(waiting) == 0 {
 		return nil, nil, errQueueNeedsAccount
 	}
-	moved, err := moveToQueueTimes(cmd, client, workspaceID, post, accountIDs)
+	moved, err := moveToQueueTimes(cmd, client, post, waiting)
 	return moved, moved, err
 }
 
-// moveToQueueTimes moves the named channels of a post to the next free time in
-// each one's own queue. Its other channels keep their times.
-func moveToQueueTimes(cmd *cobra.Command, client *api.Client, workspaceID string, post *api.Publication, accountIDs []string) (*queuedPost, error) {
-	variantIDs, err := variantsOf(post, accountIDs)
-	if err != nil {
-		return nil, err
+// moveToQueueTimes moves versions of a post to the next free times in the queue
+// of their channels. Two versions of one channel get two times. What is not
+// named keeps its time.
+func moveToQueueTimes(cmd *cobra.Command, client *api.Client, post *api.Publication, versions []api.Rendition) (*queuedPost, error) {
+	needed, most := map[string]int{}, 0
+	for _, version := range versions {
+		needed[version.SocialAccountID]++
+		most = max(most, needed[version.SocialAccountID])
 	}
 	from := time.Now().UTC()
-	_, free, err := api.Call[queueItems[struct {
+	_, slots, err := api.Call[queueItems[struct {
 		AccountID string `json:"social_account_id"`
 		At        string `json:"at"`
 	}]](cmd.Context(), client, http.MethodGet, "/posting-schedules/channel-free-slots", url.Values{
-		"workspace_id": {workspaceID}, "account_ids": {strings.Join(accountIDs, ",")}, "publication_id": {post.ID}, "per_channel": {"1"},
+		"workspace_id": {post.WorkspaceID}, "account_ids": {strings.Join(slices.Sorted(maps.Keys(needed)), ",")}, "publication_id": {post.ID}, "per_channel": {strconv.Itoa(most)},
 		"from": {from.Format(time.RFC3339)}, "to": {from.AddDate(0, 0, 42).Format(time.RFC3339)},
 	}, nil)
 	if err != nil {
 		return nil, err
 	}
-	next := make(map[string]string, len(free.Items))
-	for _, slot := range free.Items {
-		next[slot.AccountID] = slot.At
+	free := map[string][]string{}
+	for _, slot := range slots.Items {
+		free[slot.AccountID] = append(free[slot.AccountID], slot.At)
 	}
 	moved := &queuedPost{}
-	together := map[string][]string{}
-	for i, accountID := range accountIDs {
-		at := next[accountID]
-		if at == "" {
+	together := map[string][]api.Rendition{}
+	for _, version := range versions {
+		accountID := version.SocialAccountID
+		if len(free[accountID]) == 0 {
 			return nil, fmt.Errorf("account %s has no free time in its queue; add posting times to it first", accountID)
 		}
+		at := free[accountID][0]
+		free[accountID] = free[accountID][1:]
 		moved.Destinations = append(moved.Destinations, queuedDestination{AccountID: accountID, ScheduledAt: at})
-		together[at] = append(together[at], variantIDs[i])
+		together[at] = append(together[at], version)
 	}
 	revision := post.Revision
 	for _, at := range slices.Sorted(maps.Keys(together)) {
@@ -299,7 +299,8 @@ func queuePost(cmd *cobra.Command, client *api.Client, post *api.Publication) (a
 }
 
 func postUnpublishCommand() *cobra.Command {
-	return &cobra.Command{
+	var targetKey string
+	cmd := &cobra.Command{
 		Use: "unpublish <post-id> <account>", Short: "Delete a published post from its network", Args: cobra.ExactArgs(2),
 		Long: "Delete a published post from one network. PostMovo keeps its record. Not every network allows this, and it cannot be undone.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -314,14 +315,20 @@ func postUnpublishCommand() *cobra.Command {
 			if err := askYes(cfg, fmt.Sprintf("Delete post %s from %s for good?", args[0], args[1])); err != nil {
 				return err
 			}
+			var place url.Values
+			if targetKey != "" {
+				place = url.Values{"target_key": {targetKey}}
+			}
 			raw, deletion, err := api.Call[api.NetworkDeletion](cmd.Context(), client, http.MethodPost,
-				"/publications/"+url.PathEscape(args[0])+"/renditions/"+url.PathEscape(accountID)+"/network-deletion", nil, nil)
+				"/publications/"+url.PathEscape(args[0])+"/renditions/"+url.PathEscape(accountID)+"/network-deletion", place, nil)
 			if err != nil {
 				return err
 			}
 			return writerOf(cfg).Done(raw, "Deletion: %s. See the result with: postmovo post view %s --json", orDash(deletion.State), args[0])
 		},
 	}
+	cmd.Flags().StringVar(&targetKey, "target-key", "", "which one, when the post went to several places on this account; see target_key in post view --json")
+	return cmd
 }
 
 func postPinCommand(pinned bool) *cobra.Command {

@@ -40,13 +40,17 @@ type listPage struct {
 	field  string                     // where the object keeps its items
 	items  []json.RawMessage
 	next   string
-	total  int // -1 when the server does not say
+	offset string // where the list goes on when it has no cursor
+	total  int    // -1 when the server does not say
 }
 
 func readListPage(raw json.RawMessage, header http.Header) (*listPage, error) {
 	page := &listPage{total: -1}
 	if json.Unmarshal(raw, &page.items) == nil {
 		page.next = header.Get("X-Next-Cursor")
+		if header.Get("X-Has-More") == "true" {
+			page.offset = header.Get("X-Next-Offset")
+		}
 		return page, nil
 	}
 	if err := json.Unmarshal(raw, &page.object); err != nil {
@@ -73,7 +77,16 @@ type wholeList struct {
 	first        *listPage
 	items        []json.RawMessage
 	seen         map[string]bool
-	destinations []json.RawMessage // the analytics page these, beside their posts
+	destinations []json.RawMessage // the analytics page these as a list of their own, beside their posts
+}
+
+// addDestinations takes them from one page and names the next page of them.
+func (l *wholeList) addDestinations(page *listPage) (next string) {
+	var rows []json.RawMessage
+	_ = json.Unmarshal(page.object["content"], &rows)
+	l.destinations = append(l.destinations, rows...)
+	_ = json.Unmarshal(page.object["content_next_cursor"], &next)
+	return next
 }
 
 // add takes the items of one page and counts the new ones. A list may grow
@@ -92,9 +105,6 @@ func (l *wholeList) add(page *listPage) (int, error) {
 			added++
 		}
 	}
-	var rows []json.RawMessage
-	_ = json.Unmarshal(page.object["content"], &rows)
-	l.destinations = append(l.destinations, rows...)
 	return added, nil
 }
 
@@ -133,6 +143,7 @@ func (c *Client) getAllPages(ctx context.Context, path string, out any) error {
 	offsetWithoutTotal := query.Has("offset") || address.Path == "/api/v1/feeds/items"
 	list := &wholeList{items: []json.RawMessage{}, seen: map[string]bool{}}
 	cursors := map[string]bool{query.Get("cursor"): true}
+	moreDestinations := ""
 	for {
 		address.RawQuery = query.Encode()
 		var raw json.RawMessage
@@ -151,6 +162,12 @@ func (c *Client) getAllPages(ctx context.Context, path string, out any) error {
 		if err != nil {
 			return err
 		}
+		if next := list.addDestinations(page); next != "" {
+			moreDestinations = next
+		}
+		if page.next == "" {
+			page.next, moreDestinations = moreDestinations, ""
+		}
 		if page.next != "" {
 			if cursors[page.next] {
 				return errors.New("the server repeated a page of this list")
@@ -158,6 +175,15 @@ func (c *Client) getAllPages(ctx context.Context, path string, out any) error {
 			cursors[page.next] = true
 			query.Set("cursor", page.next)
 			query.Del("offset")
+			continue
+		}
+		if page.offset != "" {
+			next, err := strconv.Atoi(page.offset)
+			if err != nil || next <= offset {
+				return errors.New("the server repeated a page of this list")
+			}
+			offset = next
+			query.Set("offset", page.offset)
 			continue
 		}
 		offset += len(page.items)

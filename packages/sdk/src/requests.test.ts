@@ -142,7 +142,7 @@ const examples: Record<string, Example> = {
   },
   "posts.upsertVariants": {
     call: (client) => client.posts.upsertVariants("p", 4, [{ social_account_id: "a" }]),
-    sends: "PUT /publications/p/renditions",
+    sends: "PUT /publications/p",
     body: { ...revision, renditions: [{ social_account_id: "a" }] },
   },
   "posts.deleteVariant": {
@@ -275,6 +275,13 @@ describe("each call sends one request, which the API describes", () => {
       calls.filter((name) => name !== "media.upload").sort(),
     );
   });
+});
+
+it("a new post carries the name its caller gave it", async () => {
+  const { client, sent } = fakeServer(() => json({ id: "p" }));
+  await client().posts.create(post, { idempotencyKey: "row-1" });
+  await client().posts.create(post);
+  expect(sent.map(({ headers }) => headers["Idempotency-Key"])).toEqual(["row-1", undefined]);
 });
 
 it("a post that is not valid throws only when that is asked for", async () => {

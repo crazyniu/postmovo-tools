@@ -300,6 +300,8 @@ export interface MediaItem {
   analysis_error?: string;
   /** Media analysis status */
   analysis_status: string;
+  /** Whether this is a PNG or WebP that moves. It can only be posted as it is */
+  animated?: boolean;
   /** Role in the media library */
   asset_kind: string;
   /** Detected number of audio channels */
@@ -386,6 +388,7 @@ export interface MediaSummary {
   alt_text?: string;
   analysis_error?: string;
   analysis_status: string;
+  animated?: boolean;
   aspect_ratio: string;
   display_order?: number;
   dominant_type: string;
@@ -442,6 +445,8 @@ export interface MediaUploadResult {
   analysis_error?: string;
   /** Media analysis status */
   analysis_status?: string;
+  /** Whether this is a PNG or WebP that moves. It can only be posted as it is */
+  animated?: boolean;
   /** Role in the media library */
   asset_kind?: string;
   /** Whether the workspace had this file already */
@@ -1152,6 +1157,10 @@ interface SettingDefinition {
   intents?: string[] | null;
   key: string;
   label: string;
+  /**
+   * Why only the first segment of a thread can have this setting. Missing when every segment can
+   */
+  later_segments_reason?: string;
   /** Kept for API compatibility; apps show it only while a saved value differs from its default */
   legacy?: boolean;
   media_shapes?: string[] | null;
@@ -1373,6 +1382,11 @@ export interface UpdatePostInput {
   creation_preset?: "post" | "thread" | "story" | "short_video" | "video" | undefined;
   /** Revision loaded by the editor */
   expected_revision: number;
+  /**
+   * Status loaded by the editor. Scheduling keeps the revision, so this refuses a change that was
+   * meant for a draft
+   */
+  expected_status?: "draft" | "scheduled" | undefined;
   /** Publication goal */
   goal?: string | undefined;
   /** Use the Workspace random-delay setting the next time this Publication is scheduled */
@@ -1385,7 +1399,10 @@ export interface UpdatePostInput {
   random_delay_minutes?: number | undefined;
   /** Replacement destination renditions saved in the same transaction */
   renditions?: PostVariantInput[] | null | undefined;
-  /** Optional schedule time */
+  /**
+   * New time. Without renditions it is the time of every channel that is not out yet; with them
+   * each keeps the time sent for it
+   */
   scheduled_at?: string | undefined;
   /** Replacement ordered canonical segments */
   segments?: PostSegmentInput[] | null | undefined;

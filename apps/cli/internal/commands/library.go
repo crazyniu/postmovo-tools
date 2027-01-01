@@ -189,14 +189,20 @@ func resolveTag(cmd *cobra.Command, client *api.Client, workspaceID, selector st
 }
 
 func resolveTags(cmd *cobra.Command, client *api.Client, workspaceID string, selectors []string) ([]string, error) {
-	ids := []string{}
 	if len(selectors) == 0 {
-		return ids, nil
+		return []string{}, nil
 	}
 	tags, err := listTags(cmd, client, workspaceID)
 	if err != nil {
 		return nil, err
 	}
+	return matchTags(tags, selectors)
+}
+
+// matchTags finds the tags with these names or IDs. One that is named twice
+// counts once.
+func matchTags(tags []contentTag, selectors []string) ([]string, error) {
+	ids := []string{}
 	for _, selector := range selectors {
 		tag, err := matchTag(tags, selector)
 		if err != nil {

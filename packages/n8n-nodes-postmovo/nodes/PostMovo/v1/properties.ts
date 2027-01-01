@@ -16,7 +16,7 @@ const idempotencyKey: Field = {
   name: "idempotencyKey",
   label: "Idempotency Key",
   type: "string",
-  help: "Use a stable upstream event ID when retrying a write across workflow executions",
+  help: "Use a stable upstream event ID when retrying a write across workflow executions, and give the same expected revision",
   place: "own",
   key: "",
 };

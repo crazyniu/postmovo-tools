@@ -86,15 +86,25 @@ describe("the results", () => {
 
 describe("the key of a write", () => {
   const publish = action("post.publishNow", { expectedRevision: 0 });
-  const answer = (revision: number) => [{ body: { id: "p1", revision } }, { body: {} }];
+  const read = (revision: number) => ({ body: { id: "p1", workspace_id: "ws", revision } });
+  const answer = (revision: number) => [read(revision), { body: {} }];
 
-  test("is the same when n8n tries the run again, also when the first try went through", async () => {
+  test("stands for the same request when n8n tries the run again after one that went through", async () => {
     const memory = {};
     const first = await execute({ parameters: publish, answers: answer(4), memory });
     const second = await execute({ parameters: publish, answers: answer(5), memory });
     const [key] = keysOf(first.sent).slice(1);
     expect(key).toMatch(/^n8n:post\.publishNow:/);
     expect(keysOf(second.sent)[1]).toBe(key);
+    expect(second.sent[1]?.body).toEqual({ expected_revision: 4 });
+  });
+
+  test("takes the newer revision after somebody else changed the post", async () => {
+    const memory = {};
+    const conflict = [read(4), refusal(409, { detail: "The post has changed" })];
+    const first = await execute({ parameters: publish, answers: conflict, memory });
+    expect(first.error?.message).toContain("The post has changed");
+    const second = await execute({ parameters: publish, answers: answer(5), memory });
     expect(second.sent[1]?.body).toEqual({ expected_revision: 5 });
   });
 
@@ -119,6 +129,17 @@ describe("the key of a write", () => {
     const { sent } = await execute({ parameters, answers: () => ({ body: {} }) });
     expect(keysOf(sent)).toEqual(["row-7", undefined]);
   });
+});
+
+test("a post of another workspace than the chosen one is not changed", async () => {
+  for (const name of ["publishNow", "retryFailedVariants", "update"]) {
+    const { error, sent } = await execute({
+      parameters: action(`post.${name}`, { expectedRevision: 3, title: "New" }),
+      answers: () => ({ body: { id: "p1", workspace_id: "other", revision: 3 } }),
+    });
+    expect(error?.message).toContain("another workspace");
+    expect(sent.map(({ method }) => method)).toEqual(["GET"]);
+  }
 });
 
 describe("a repetition", () => {

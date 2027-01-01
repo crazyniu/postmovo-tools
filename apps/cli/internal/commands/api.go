@@ -77,7 +77,7 @@ func aPICommand() *cobra.Command {
 			}
 			ctx, _ := listPages(cmd, 0)
 			if key != "" {
-				ctx = api.WithRequestKey(ctx, key)
+				ctx = api.WithUnprovenKey(ctx, key)
 			}
 			answer, err := client.Raw(ctx, method, path, data)
 			if err != nil {
@@ -92,7 +92,7 @@ func aPICommand() *cobra.Command {
 	}
 	cmd.Flags().StringArrayVarP(&parameters, "query", "q", nil, "query parameter as name=value; repeat for more")
 	cmd.Flags().StringVar(&body, "body", "", "JSON to send, @file to read it from a file, or - for stdin")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "name of this request, so a repeat does not write twice where the API supports it")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "name of this request: where the API supports it, sending the same again does not write twice")
 	addAllPagesFlag(cmd)
 	cmd.AddCommand(aPIListCommand())
 	return cmd

@@ -65,7 +65,8 @@ describe("all pages of a list", () => {
     const all = Array.from({ length }, (_, index) => index);
     const pages = iterateOffsetPages(async (offset, limit) => {
       asked.push([offset, limit]);
-      return all.slice(offset, offset + limit);
+      // Like the server, which takes 1 to 200.
+      return all.slice(offset, offset + (limit > 200 ? 50 : limit));
     }, options);
     let error: unknown;
     try {
@@ -90,6 +91,10 @@ describe("all pages of a list", () => {
       [2, 2],
       [4, 2],
     ]);
+  });
+
+  it("are all read, also when more is asked for than a page can have", async () => {
+    expect((await read(300, { limit: 250 })).items).toHaveLength(300);
   });
 
   it("are never cut off without a word", async () => {

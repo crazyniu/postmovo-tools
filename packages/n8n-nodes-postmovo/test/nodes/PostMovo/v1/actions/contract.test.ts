@@ -85,12 +85,13 @@ describe("the node against the API contract", () => {
       for (let nth = 0; nth < choices; nth++) {
         const { context, sent } = fakeContext({
           parameters: { resource, operation: action.operation, ...filled(action, nth) },
-          answers: () => ({ body: { id: "x", deduped: true } }),
+          answers: () => ({ body: { id: "x", deduped: true, workspace_id: "id-1" } }),
           binary: { bytes: Buffer.from("file") },
         });
         // The answer is none that a list action takes; here only the request counts.
         await new PostMovoV1().execute.call(context).catch(() => undefined);
-        const [{ url, qs = {}, body }] = sent;
+        // What changes a post reads it before.
+        const { url, qs = {}, body } = sent.at(-1)!;
 
         expect(url).toStartWith(`${ORIGIN}/api/v1/`);
         expect(url).not.toMatch(/[{}]/);
@@ -188,9 +189,10 @@ const LEFT_OUT: Record<string, string[]> = {
     "resolve-publishing-capabilities",
     "search-account-publishing-options",
   ],
-  "another action does it: Get, Get Events and Retry Failed Variants": [
+  "another action does it: Get, Get Events, Retry Failed Variants and Set Variants": [
     "list-jobs",
     "retry-publication-rendition",
+    "upsert-publication-renditions",
   ],
 };
 
@@ -201,7 +203,7 @@ test("every operation open to an API key is an action or left out for a reason",
     .map(({ operationId }) => operationId);
   // The upload of a file's bytes is no operation of the API: an answer names its address.
   const open = keyed.filter((id) => described.includes(id));
-  const used = actions.map(({ action }) => operationOf(action)?.operationId);
+  const used = new Set(actions.map(({ action }) => operationOf(action)?.operationId));
   const decided = [...used, ...Object.values(LEFT_OUT).flat()];
   expect(decided.toSorted()).toEqual(open.toSorted());
 });

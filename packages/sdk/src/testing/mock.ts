@@ -12,7 +12,7 @@ import type {
 } from "../api.generated.js";
 import { PostMovoError } from "../errors.js";
 import { type Jobs, waitForJob } from "../resources/jobs.js";
-import { FINAL_POST_STATUSES, type Posts } from "../resources/posts.js";
+import { type CreatePostOptions, FINAL_POST_STATUSES, type Posts } from "../resources/posts.js";
 import type { ListJobsQuery, ListPostsQuery } from "../types.js";
 import { waitForStatus, type WaitOptions } from "../waiting.js";
 
@@ -71,6 +71,8 @@ class MockState {
   scenario: MockScenario;
   posts = new Map<string, StoredPost>();
   jobs = new Map<string, StoredJob>();
+  /** The posts that were made with an idempotency key. */
+  named = new Map<string, string>();
   history: MockHistoryEntry[] = [];
   #posts = 0;
   #events = 0;
@@ -83,6 +85,7 @@ class MockState {
   clear(): void {
     this.posts.clear();
     this.jobs.clear();
+    this.named.clear();
     this.history = [];
     this.#posts = 0;
     this.#events = 0;
@@ -204,8 +207,15 @@ export class MockPosts implements Pick<
     return copy(this.#state.find(id).post);
   }
 
-  async create(input: CreatePostInput): Promise<Post> {
+  async create(input: CreatePostInput, options: CreatePostOptions = {}): Promise<Post> {
+    const key = options.idempotencyKey?.trim();
+    const known = key && this.#state.named.get(key);
+    if (known) {
+      this.#state.note("posts.create", known);
+      return copy(this.#state.find(known).post);
+    }
     const id = this.#state.nextPostId();
+    if (key) this.#state.named.set(key, id);
     this.#state.note("posts.create", id);
     const accounts = input.social_account_ids?.length ? input.social_account_ids : [ACCOUNT];
     const variants = input.renditions?.length

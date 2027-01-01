@@ -28,7 +28,10 @@ export interface UploadMediaInput {
   retentionClass?: "library" | "temporary" | undefined;
   tagId?: string | undefined;
   parentMediaId?: string | undefined;
-  /** SHA-256 of the file in hex. A file the workspace has already is not sent again. */
+  /**
+   * SHA-256 of the file in hex. A file the workspace has already is not sent again, and
+   * keeps its name and alt text.
+   */
   clientSha256?: string | undefined;
   /** Stops the upload, which then fails with the signal's reason. */
   signal?: AbortSignal | undefined;
@@ -68,7 +71,7 @@ export async function uploadMedia(
   const session = readSession(http, answer, HttpClient.sizeOf(file));
   if (session === "deduped") {
     input.onProgress?.(1);
-    return storedAlready(input, answer as { media_id: string });
+    return (answer as { media: MediaUploadResult }).media;
   }
   if (session.parts) {
     await sendParts(http, input, session.parts);
@@ -98,25 +101,16 @@ function sessionRequest(input: UploadMediaInput): MediaUploadRequest {
   };
 }
 
-function storedAlready(input: UploadMediaInput, answer: { media_id: string }): MediaUploadResult {
-  return {
-    id: answer.media_id,
-    mime_type: input.mimeType,
-    url: `/media/${answer.media_id}`,
-    size: HttpClient.sizeOf(input.file),
-    deduped: true,
-    alt_text: input.altText ?? "",
-    original_filename: input.filename,
-  };
-}
-
 /** Checks the server's plan before the first byte leaves. */
 function readSession(http: HttpClient, answer: unknown, total: number): Session | "deduped" {
   const { text, count, address } = reader(http, answer);
   text("media_id");
   const { deduped } = answer as { deduped?: unknown };
   if (typeof deduped !== "boolean") throw unusable("deduped");
-  if (deduped) return "deduped";
+  if (deduped) {
+    text("media.id");
+    return "deduped";
+  }
   const url = text("upload.url");
   if (!URL.canParse(url, http.baseUrl)) throw unusable("upload.url");
   const session: Session = {
@@ -169,7 +163,8 @@ async function sendParts(http: HttpClient, input: UploadMediaInput, plan: PartPl
 
   const sign = async (numbers: number[]): Promise<Map<number, SignedPart>> => {
     const body = { workspace_id: workspaceId, part_numbers: numbers };
-    return readParts(await http.post(plan.signUrl, body, { signal }), numbers);
+    const answer = await http.post(plan.signUrl, body, { signal, repeatable: true });
+    return readParts(answer, numbers);
   };
   // Whoever comes first asks for the batch, the others wait for the same answer.
   const batches = new Map<number, Promise<Map<number, SignedPart>>>();
@@ -278,10 +273,7 @@ function readParts(answer: unknown, numbers: number[]): Map<number, SignedPart> 
 
 /** Whether a repetition can help: no answer, too busy, or a fault of the server. */
 function isPassing(error: unknown): error is PostMovoError {
-  if (!(error instanceof PostMovoError)) return false;
-  const { status, retryable } = error;
-  if (status === undefined) return retryable;
-  return status === 408 || status === 429 || status >= 500;
+  return error instanceof PostMovoError && (error.retryable || error.code === "ambiguous");
 }
 
 function slice(file: FileBody, start: number, end: number): FileBody {

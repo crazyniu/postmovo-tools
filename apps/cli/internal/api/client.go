@@ -154,7 +154,7 @@ func (c *Client) send(ctx context.Context, method, path string, body, out any) e
 	}
 	for attempt := 1; ; attempt++ {
 		_, err := c.sendOnce(ctx, method, path, body, out)
-		if err == nil || method == http.MethodGet || requestKey(ctx) == "" || attempt == keyedAttempts || !Interrupted(err) {
+		if err == nil || method == http.MethodGet || !requestName(ctx).repeats || attempt == keyedAttempts || !Interrupted(err) {
 			return err
 		}
 		if !pause(ctx, time.Duration(attempt)*keyedRetryDelay) {
@@ -195,7 +195,7 @@ func (c *Client) sendOnce(ctx context.Context, method, path string, body, out an
 	if data != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if key := requestKey(ctx); key != "" {
+	if key := requestName(ctx).key; key != "" {
 		request.Header.Set("Idempotency-Key", key)
 	}
 	if onView != nil {

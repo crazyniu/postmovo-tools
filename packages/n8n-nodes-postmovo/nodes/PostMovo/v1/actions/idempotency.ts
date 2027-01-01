@@ -14,6 +14,16 @@ export function runName(context: RunContext): string {
   return `${memory.postMovoRun}:${context.getWorkflowDataProxy(0).$runIndex}`;
 }
 
+/**
+ * The revisions that requests without one were sent with, by their keys. A second try has
+ * to send the same: after a first one that went through, the post has a newer revision,
+ * and PostMovo refuses a known key with another request.
+ */
+export function revisionsOf(context: RunContext): Record<string, number> {
+  const memory = context.getContext("node");
+  return (memory.postMovoRevisions ??= {}) as Record<string, number>;
+}
+
 /** The person's own key, or one that repeats only for the same request of the same item and run. */
 export function idempotencyKey(
   explicit: unknown,

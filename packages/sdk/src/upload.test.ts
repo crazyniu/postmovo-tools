@@ -115,16 +115,9 @@ describe("a file in one piece", () => {
   });
 
   it("is not sent again when the workspace has it", async () => {
-    const { client, sent } = fakeServer([json({ media_id: "m9", deduped: true })]);
-    expect(await upload(client(), { clientSha256: "ab", altText: "A cover" })).toEqual({
-      id: "m9",
-      mime_type: "image/png",
-      url: "/media/m9",
-      size: 10,
-      deduped: true,
-      alt_text: "A cover",
-      original_filename: "cover.png",
-    });
+    const media = { ...stored, id: "m9", deduped: true, alt_text: "Old", width: 20 };
+    const { client, sent } = fakeServer([json({ media_id: "m9", deduped: true, media })]);
+    expect(await upload(client(), { clientSha256: "ab", altText: "A cover" })).toEqual(media);
     expect(sent).toHaveLength(1);
   });
 
@@ -133,6 +126,7 @@ describe("a file in one piece", () => {
       null,
       session({}, { media_id: "" }),
       session({}, { deduped: "no" }),
+      session({}, { deduped: true }),
       session({}, { complete_url: "https://other.example/complete" }),
       session({ method: null }),
       session({ url: "" }),

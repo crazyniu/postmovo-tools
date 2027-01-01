@@ -22,6 +22,8 @@ export interface Field {
   key: string;
   required?: boolean;
   default?: number | string;
+  /** The number that stands for an empty field, where 0 has a meaning. */
+  unset?: number;
   /** Value and label of each choice. */
   options?: [value: number | string, label: string][];
   search?: PickerSearch;
@@ -83,10 +85,10 @@ const json = field("json");
 
 const required = { required: true } as const;
 
-const workspace = (place: Place, extra: Extra = required): Field =>
+const workspace = (place: Place): Field =>
   field("picker")("workspaceId", "Workspace", [place, "workspace_id"], "Workspace ID", {
     search: "searchWorkspaces",
-    ...extra,
+    ...required,
   });
 const account = (): Field =>
   field("picker")("accountId", "Account", ["path", "account_id"], "Connected account ID", {
@@ -395,8 +397,8 @@ export const RESOURCES: Resource[] = [
             "randomDelayMinutes",
             "Random Delay Minutes",
             ["body", "random_delay_minutes"],
-            "Optional random schedule delay in minutes",
-            { default: 0 },
+            "How many minutes the post may go out before or after its time. Leave -1 to use the setting of the workspace; 0 sends it on time.",
+            { default: -1, unset: -1, least: -1 },
           ),
           advanced("CreatePublicationBody"),
         ],
@@ -466,7 +468,7 @@ export const RESOURCES: Resource[] = [
         label: "Set Variants",
         sentence: "Set the variants of a post",
         method: "PUT",
-        path: "/publications/{id}/renditions",
+        path: "/publications/{id}",
         keyed: true,
         fields: [
           workspace("own"),
@@ -476,7 +478,7 @@ export const RESOURCES: Resource[] = [
             "variantsJson",
             "Variants JSON",
             ["body", "renditions"],
-            "Array of variant objects in the API RenditionInput shape",
+            "Array of variant objects in the API RenditionInput shape. They replace the saved ones, so include every channel the post shall keep.",
             { ...required, default: "{}", as: "array" },
           ),
         ],
@@ -522,7 +524,7 @@ export const RESOURCES: Resource[] = [
         sentence: "Get the next available slot",
         method: "GET",
         path: "/posting-schedules/next-slot",
-        fields: [workspace("query", {})],
+        fields: [workspace("query")],
       },
     ],
   },

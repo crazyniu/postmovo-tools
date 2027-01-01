@@ -15,6 +15,7 @@ export interface UploadFile {
 
 interface Session {
   deduped?: boolean;
+  media?: unknown;
   complete_url?: string;
   upload?: { method?: string; url?: string; headers?: Record<string, string> | null };
 }
@@ -42,7 +43,7 @@ export async function finishUpload(
   workspaceId: IDataObject[string],
 ): Promise<unknown> {
   const session = (answer.body ?? {}) as Session;
-  if (session.deduped) return answer.body;
+  if (session.deduped) return session.media;
   const { url, method, headers } = session.upload ?? {};
   if (!url || !method) throw new Error("PostMovo named no address for the file");
   const completeUrl = completeAddress(origin, session.complete_url);

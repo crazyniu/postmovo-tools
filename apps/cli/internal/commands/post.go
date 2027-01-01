@@ -239,7 +239,7 @@ func postScheduleCommand() *cobra.Command {
 			if strings.TrimSpace(at) == "" {
 				return errors.New("--at is required")
 			}
-			cfg, client, workspaceID, settings, err := signedInFor(cmd)
+			cfg, client, post, settings, err := signedInForPost(cmd, args[0])
 			if err != nil {
 				return err
 			}
@@ -247,12 +247,8 @@ func postScheduleCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			post, err := client.ReadPublication(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
 			if when.queue {
-				raw, queued, err := giveQueueTimes(cmd, client, workspaceID, post)
+				raw, queued, err := giveQueueTimes(cmd, client, post)
 				if err != nil {
 					return err
 				}
@@ -295,7 +291,7 @@ func postRescheduleCommand() *cobra.Command {
 			if slices.ContainsFunc(args[1:], func(name string) bool { return strings.TrimSpace(name) == "" }) {
 				return errAccountRequired
 			}
-			cfg, client, workspaceID, settings, err := signedInFor(cmd)
+			cfg, client, post, settings, err := signedInForPost(cmd, args[0])
 			if err != nil {
 				return err
 			}
@@ -303,26 +299,22 @@ func postRescheduleCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			accountIDs, _, err := channelsNamed(cmd, client, workspaceID, args[1:])
+			accountIDs, _, err := channelsNamed(cmd, client, post.WorkspaceID, args[1:])
 			if err != nil {
 				return err
 			}
-			post, err := client.ReadPublication(cmd.Context(), args[0])
+			versions, err := waitingVersions(post, accountIDs)
 			if err != nil {
 				return err
 			}
 			if when.queue {
-				moved, err := moveToQueueTimes(cmd, client, workspaceID, post, accountIDs)
+				moved, err := moveToQueueTimes(cmd, client, post, versions)
 				if err != nil {
 					return err
 				}
 				return printQueueTimes(cfg, moved, moved)
 			}
-			variantIDs, err := variantsOf(post, accountIDs)
-			if err != nil {
-				return err
-			}
-			_, moved, err := reschedule(cmd, client, post.ID, post.Revision, variantIDs, when.at.UTC().Format(time.RFC3339))
+			_, moved, err := reschedule(cmd, client, post.ID, post.Revision, versions, when.at.UTC().Format(time.RFC3339))
 			if err != nil {
 				return err
 			}
@@ -334,23 +326,43 @@ func postRescheduleCommand() *cobra.Command {
 	return cmd
 }
 
-// variantsOf finds the version each account has of a post.
-func variantsOf(post *api.Publication, accountIDs []string) ([]string, error) {
-	ids := make([]string, len(accountIDs))
-	for i, accountID := range accountIDs {
-		at := slices.IndexFunc(post.Renditions, func(version api.Rendition) bool { return version.SocialAccountID == accountID })
-		if at < 0 {
+// waits says that a version has not been sent to its network yet.
+func waits(version api.Rendition) bool {
+	return !slices.Contains([]string{"published", "publishing", "failed"}, version.Status)
+}
+
+// waitingVersions finds what the named accounts still have to send of a post. One
+// account can have several versions, such as one for each of its boards.
+func waitingVersions(post *api.Publication, accountIDs []string) ([]api.Rendition, error) {
+	var found []api.Rendition
+	for _, accountID := range accountIDs {
+		known, before := false, len(found)
+		for _, version := range post.Renditions {
+			if version.SocialAccountID != accountID {
+				continue
+			}
+			if known = true; waits(version) {
+				found = append(found, version)
+			}
+		}
+		if !known {
 			return nil, fmt.Errorf("post %s has no variant for account %s", post.ID, accountID)
 		}
-		ids[i] = post.Renditions[at].ID
+		if len(found) == before {
+			return nil, fmt.Errorf("post %s does not wait on account %s any more", post.ID, accountID)
+		}
 	}
-	return ids, nil
+	return found, nil
 }
 
 // reschedule moves some versions of a post to one time.
-func reschedule(cmd *cobra.Command, client *api.Client, postID string, revision int, variantIDs []string, at string) (json.RawMessage, *api.Publication, error) {
-	return api.Call[api.Publication](cmd.Context(), client, http.MethodPost, api.PublicationPath(postID, "variants", variantIDs[0], "reschedule"), nil, map[string]any{
-		"expected_revision": revision, "scheduled_at": at, "other_variant_ids": variantIDs[1:],
+func reschedule(cmd *cobra.Command, client *api.Client, postID string, revision int, versions []api.Rendition, at string) (json.RawMessage, *api.Publication, error) {
+	others := make([]string, 0, len(versions)-1)
+	for _, version := range versions[1:] {
+		others = append(others, version.ID)
+	}
+	return api.Call[api.Publication](cmd.Context(), client, http.MethodPost, api.PublicationPath(postID, "variants", versions[0].ID, "reschedule"), nil, map[string]any{
+		"expected_revision": revision, "scheduled_at": at, "other_variant_ids": others,
 	})
 }
 
@@ -418,7 +430,7 @@ func postVariantsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, updated, err := api.Call[api.Publication](cmd.Context(), client, http.MethodPut, api.PublicationPath(args[0], "renditions"), nil, map[string]any{"expected_revision": post.Revision, "renditions": versions})
+			_, updated, err := api.Call[api.Publication](cmd.Context(), client, http.MethodPut, api.PublicationPath(args[0]), nil, map[string]any{"expected_revision": post.Revision, "renditions": versions})
 			if err != nil {
 				return err
 			}

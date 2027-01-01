@@ -4,11 +4,12 @@ import type {
   INodeExecutionData,
   INodeType,
   INodeTypeDescription,
+  NodeApiError,
 } from "n8n-workflow";
-import { NodeConnectionTypes } from "n8n-workflow";
+import { NodeConnectionTypes, NodeOperationError } from "n8n-workflow";
 
-import { idempotencyKey, runName } from "./actions/idempotency";
-import { type ApiRequest, buildRequest, type ReadField } from "./actions/request";
+import { idempotencyKey, revisionsOf, runName } from "./actions/idempotency";
+import { buildRequest, picked, type ReadField } from "./actions/request";
 import { findAction } from "./actions/table";
 import { toPostMovoNodeError } from "./errors";
 import { allResults, resultsIn } from "./pages";
@@ -77,8 +78,11 @@ async function runAction(context: IExecuteFunctions, index: number): Promise<unk
     // revision, because the first one worked, and must still have the same key.
     key = idempotencyKey(read("idempotencyKey", ""), name, runName(context), index, request);
   }
-  if (body && action.fields.some(({ name }) => name === "expectedRevision")) {
-    body.expected_revision ||= await latestRevision(context, origin, read);
+  const changesPost = action.keyed && action.fields.some(({ name }) => name === "postId");
+  const post = changesPost ? await chosenPost(context, origin, read) : undefined;
+  const revisions = revisionsOf(context);
+  if (body && post && "expected_revision" in body) {
+    body.expected_revision ||= revisions[`${key}`] ??= post.revision;
   }
   if (resource === "trackedLink" && action.operation === "create") {
     request.body = { request_id: key, links: [body as IDataObject] };
@@ -87,19 +91,27 @@ async function runAction(context: IExecuteFunctions, index: number): Promise<unk
   const options = optionsFor(origin, request, key);
   if (action.pages && read("returnAll", false)) return allResults(context, action, options);
   const mayRepeat = action.method === "GET" || Boolean(action.keyed ?? action.harmless);
-  const answer = await send(context, options, mayRepeat);
+  const answer = await send(context, options, mayRepeat).catch((error: NodeApiError) => {
+    // Somebody changed the post in between, so the next try has to read it anew.
+    if (error.httpCode === "409") delete revisions[`${key}`];
+    throw error;
+  });
   if (file) return [await finishUpload(context, origin, answer, file, body?.workspace_id)];
   return resultsIn(action, answer.body);
 }
 
-async function latestRevision(
+/** The post that is about to change. A key may open more workspaces than the chosen one. */
+async function chosenPost(
   context: IExecuteFunctions,
   origin: string,
   read: ReadField,
-): Promise<number> {
-  const request: ApiRequest = buildRequest(findAction("post", "get"), read, "UTC");
+): Promise<{ revision: number }> {
+  const request = buildRequest(findAction("post", "get"), read, "UTC");
   const { body } = await send(context, optionsFor(origin, request), true);
-  return (body as { revision: number }).revision;
+  const post = body as { revision: number; workspace_id: string };
+  if (post.workspace_id === picked(read("workspaceId", ""))) return post;
+  const wrong = "This post is in another workspace than the one chosen";
+  throw new NodeOperationError(context.getNode(), wrong);
 }
 
 function asObject(result: unknown): IDataObject {

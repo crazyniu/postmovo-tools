@@ -101,20 +101,26 @@ The second value names your request. The same name with the same links returns t
 
 Every failure is a `PostMovoError`. `code` says what happened, `disposition` what your program may do next, `details` holds the server's answer.
 
-| `code`                         | Meaning                                          | Next                                                               |
-| ------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------ |
-| `missing_config`               | key, workspace or address is missing or unusable | correct the settings                                               |
-| `unauthorized`                 | the key is not valid any more                    | make a new one                                                     |
-| `payment_required`             | the plan does not include this                   | a person decides                                                   |
-| `forbidden`, `not_found`       | the key may not do this, or the thing is gone    | stop                                                               |
-| `conflict`                     | the post was changed after you read it           | read it again, then decide                                         |
-| `validation`                   | the request or the post is not right             | read `message` and `details`                                       |
-| `rate_limited`                 | too many requests                                | wait `retryAfterMs`                                                |
-| `server`, `network`, `timeout` | no usable answer                                 | repeat a read after a pause; before repeating a change, look it up |
-| `operation_failed`             | a job ended with a failure                       | look at the post                                                   |
-| `ambiguous`                    | nobody knows whether it worked                   | look at the post, do not send it again                             |
+| `code`                         | Meaning                                          | Next                                      |
+| ------------------------------ | ------------------------------------------------ | ----------------------------------------- |
+| `missing_config`               | key, workspace or address is missing or unusable | correct the settings                      |
+| `unauthorized`                 | the key is not valid any more                    | make a new one                            |
+| `payment_required`             | the plan does not include this                   | a person decides                          |
+| `forbidden`, `not_found`       | the key may not do this, or the thing is gone    | stop                                      |
+| `conflict`                     | the post was changed after you read it           | read it again, then decide                |
+| `validation`                   | the request or the post is not right             | read `message` and `details`              |
+| `rate_limited`                 | too many requests                                | wait `retryAfterMs`                       |
+| `server`, `network`, `timeout` | no usable answer, and repeating does no harm     | send it again after a pause               |
+| `operation_failed`             | a job ended with a failure                       | look at the post                          |
+| `ambiguous`                    | a change got no answer and may have worked       | look at the post before you send it again |
 
-A `GET` is repeated once by itself when the server is busy. Nothing else ever is.
+A `GET` is repeated once by itself when the server is busy. Apart from that, only the steps of an upload are.
+
+Give a new post a name of your own, and a repetition with the same name returns the same draft instead of a second one:
+
+```ts
+await client.posts.create(input, { idempotencyKey: "row-17" });
+```
 
 ## When one channel fails
 

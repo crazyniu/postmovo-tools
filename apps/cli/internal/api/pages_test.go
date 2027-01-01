@@ -58,9 +58,18 @@ func TestAllPagesAreReadInEveryStyleOfTheAPI(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"entries":[{"kind":"webhook","id":"1"},{"kind":"tool","id":"1"},{"kind":"publishing","id":"2"}]}`))
 		}},
-		{"posts of the analytics", "/list", `{"content":["",2,"c2",2,"c3",2],"publications":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"summary":1}`, 3, func(w http.ResponseWriter, query url.Values, _ int) {
+		{"both lists of the analytics", "/list", `{"content":["a","a","b","c"],"publications":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"summary":1}`, 5, func(w http.ResponseWriter, query url.Values, _ int) {
 			cursor := query.Get("cursor")
-			_, _ = fmt.Fprintf(w, `{"content":[%q,2],"content_next_cursor":%[3]q,"publications":[%[2]s],"publication_next_cursor":%[3]q,"summary":1}`, cursor, pages[cursor], next[cursor])
+			content := map[string]string{"": `"content":["a","a"],"content_next_cursor":"d2"`, "d2": `"content":["b"],"content_next_cursor":"d3"`, "d3": `"content":["c"]`}[cursor]
+			if content == "" {
+				content = `"content":[]`
+			}
+			_, _ = fmt.Fprintf(w, `{%s,"publications":[%s],"publication_next_cursor":%q,"summary":1}`, content, pages[cursor], next[cursor])
+		}},
+		{"offset in a header", "/publications?calendar_from=a", `[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}]`, 2, func(w http.ResponseWriter, query url.Values, _ int) {
+			w.Header().Set("X-Has-More", strconv.FormatBool(query.Get("offset") == ""))
+			w.Header().Set("X-Next-Offset", map[string]string{"": "2", "2": "4"}[query.Get("offset")])
+			_, _ = fmt.Fprintf(w, "[%s]", byOffset[query.Get("offset")])
 		}},
 		{"offset with a total", "/list", `{"media":[{"id":"1"},{"id":"2"},{"id":"3"},{"id":"4"}],"total":4}`, 2, func(w http.ResponseWriter, query url.Values, _ int) {
 			_, _ = fmt.Fprintf(w, `{"media":[%s],"total":4}`, byOffset[query.Get("offset")])

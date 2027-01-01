@@ -18,7 +18,7 @@
     "workspaceId: resourceLocator, required",
     "socialSetId: resourceLocator, required"
   ],
-  "postingSchedule.getNextAvailableSlot": ["workspaceId: resourceLocator"],
+  "postingSchedule.getNextAvailableSlot": ["workspaceId: resourceLocator, required"],
   "media.getMany": [
     "workspaceId: resourceLocator, required",
     "search: string",
@@ -50,7 +50,7 @@
     "mediaIds: string",
     "sourceUrl: string",
     "scheduledAt: dateTime",
-    "randomDelayMinutes: number, default 0",
+    "randomDelayMinutes: number, default -1",
     "advancedJson: json, default {}",
     "idempotencyKey: string"
   ],

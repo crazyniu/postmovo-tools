@@ -1,4 +1,4 @@
-import { PostMovoError } from "./errors.js";
+import { PostMovoError, type PostMovoErrorCode } from "./errors.js";
 import { SDK_VERSION } from "./version.js";
 
 const DEFAULT_ORIGIN = "https://api.postmovo.com";
@@ -30,6 +30,11 @@ export interface RequestOptions {
   headers?: Record<string, string> | undefined;
   /** `false` sends no token. */
   auth?: boolean | undefined;
+  /**
+   * The server does this only once, or changes nothing by it. Without this, a write
+   * whose answer is lost ends in `ambiguous`. Every `get` is repeatable.
+   */
+  repeatable?: boolean | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -56,6 +61,7 @@ interface Call {
   headers: Record<string, string>;
   body?: string | FileBody | undefined;
   timeoutMs: number;
+  repeatable: boolean;
   signal?: AbortSignal | undefined;
 }
 
@@ -160,6 +166,8 @@ export class HttpClient {
       headers: withToken ? { ...headers, ...this.#ownHeaders(target, true) } : headers,
       body,
       timeoutMs: this.#timeoutMs + HttpClient.sizeOf(body) / UPLOAD_BYTES_PER_MS,
+      // The same bytes at the same address are the same file.
+      repeatable: true,
       signal: options.signal,
     });
   }
@@ -177,6 +185,7 @@ export class HttpClient {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       timeoutMs: this.#timeoutMs,
+      repeatable: options.repeatable ?? method === "GET",
       signal: options.signal,
     };
   }
@@ -208,7 +217,7 @@ export class HttpClient {
       const reason = error instanceof Error ? error.message : String(error);
       const { origin } = new URL(url);
       throw new PostMovoError(`No answer from ${origin}: ${reason}`, {
-        code: "network",
+        code: withoutAnswer(call, "network"),
         cause: error,
       });
     });
@@ -222,6 +231,7 @@ export class HttpClient {
     const excerpt = text.trim().slice(0, EXCERPT_LENGTH);
     throw new PostMovoError(messageIn(parsed) || excerpt || `HTTP ${status}`, {
       status,
+      code: status === 408 || status >= 500 ? withoutAnswer(call) : undefined,
       details: parsed ?? (excerpt || undefined),
       retryAfterMs: retryAfter(response.headers),
     });
@@ -276,7 +286,8 @@ async function withinTime<T>(call: Call, run: (signal: AbortSignal) => Promise<T
       controller.abort(reason);
     };
     const timer = setTimeout(() => {
-      stop(new PostMovoError(`No answer within ${Math.round(timeoutMs)} ms.`, { code: "timeout" }));
+      const code = withoutAnswer(call, "timeout");
+      stop(new PostMovoError(`No answer within ${Math.round(timeoutMs)} ms.`, { code }));
     }, timeoutMs);
     const leave = () => stop(signal?.reason);
     signal?.addEventListener("abort", leave, { once: true });
@@ -291,6 +302,11 @@ async function withinTime<T>(call: Call, run: (signal: AbortSignal) => Promise<T
   } finally {
     end();
   }
+}
+
+/** What to call a failure after which the server may have done the work all the same. */
+function withoutAnswer(call: Call, code?: PostMovoErrorCode): PostMovoErrorCode | undefined {
+  return call.repeatable ? code : "ambiguous";
 }
 
 const refused = (message: string) => new PostMovoError(message, { code: "missing_config" });

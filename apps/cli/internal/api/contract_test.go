@@ -450,7 +450,7 @@ func TestEveryCommandKeepsTheContractOfTheAPI(t *testing.T) {
 		"post retry":            {{"id-1", "news"}},
 		"post schedule":         {{"id-1", "--at", at}, {"id-1", "--at", "next-slot"}},
 		"post unpin":            {{"id-1", "news"}},
-		"post unpublish":        {{"id-1", "news"}},
+		"post unpublish":        {{"id-1", "news"}, {"id-1", "news", "--target-key", "k"}},
 		"post update":           {{"id-1", "--content", "New", "--title", "T", "--content-profile", "thread", "--url", "https://example.org", "--schedule", at, "--accounts", "news,films", "--random-delay", "5", "--media", "id-1"}, {"id-1", "--segments-file", blocks, "--schedule", "draft"}, {"id-1", "--accounts", "", "--media", ""}},
 		"post validate":         {{"id-1"}},
 		"post variants":         {{"id-1", "--file", versions}},

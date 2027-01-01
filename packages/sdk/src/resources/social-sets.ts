@@ -20,6 +20,6 @@ export class SocialSets {
 
   /** The settings a format of one account has, with their choices. */
   async resolveSettings(input: ResolveSettingsInput): Promise<ResolvedSettings> {
-    return this.#http.post("/social-sets/resolve-settings", input);
+    return this.#http.post("/social-sets/resolve-settings", input, { repeatable: true });
   }
 }

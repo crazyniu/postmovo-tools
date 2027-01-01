@@ -72,7 +72,7 @@ func TestApprovalFindsTheMemberByMail(t *testing.T) {
 	const review = `{"publication_id":"post-1","requested_by_name":"Ada","current":true,"snapshot":{"source_text":"Launch day"}`
 	server := newCommandServer(t, map[string]string{
 		"GET /workspaces/ws-1/team":         `{"members":[{"user_id":"user-2","email":"bo@example.com"}]}`,
-		"GET /publications/post-1":          `{"id":"post-1","revision":4}`,
+		"GET /publications/post-1":          `{"id":"post-1","workspace_id":"ws-1","revision":4}`,
 		"POST /publications/post-1/reviews": review + `}`,
 		"GET /publications/post-1/reviews":  `[` + review + `,"decision":"changes_requested","feedback":"Add the price"}]`,
 		"GET /publication-reviews":          `{"items":[` + review + `}],"has_more":true}`,
@@ -159,8 +159,8 @@ func TestScheduleCommandsWorkPerAccount(t *testing.T) {
 
 func TestReschedulingMovesTheNamedAccountsOnly(t *testing.T) {
 	server := newCommandServer(t, map[string]string{
-		"GET /publications/post-1":                            `{"id":"post-1","revision":6,"renditions":[{"id":"var-1","social_account_id":"acc-1"},{"id":"var-2","social_account_id":"acc-2"}]}`,
-		"GET /publications/post-2":                            `{"id":"post-2","revision":1,"renditions":[{"id":"var-3","social_account_id":"acc-1"}]}`,
+		"GET /publications/post-1":                            `{"id":"post-1","workspace_id":"ws-1","revision":6,"renditions":[{"id":"var-1","social_account_id":"acc-1"},{"id":"var-2","social_account_id":"acc-2"}]}`,
+		"GET /publications/post-2":                            `{"id":"post-2","workspace_id":"ws-1","revision":1,"renditions":[{"id":"var-3","social_account_id":"acc-1"}]}`,
 		"POST /publications/post-1/variants/var-2/reschedule": `{}`,
 	})
 	server.mustRun(t, "post", "reschedule", "post-1", "videos", "--at", "2030-01-01T10:00:00Z")
@@ -169,6 +169,42 @@ func TestReschedulingMovesTheNamedAccountsOnly(t *testing.T) {
 	server.mustRefuse(t, "an account is required", "post", "reschedule", "post-1", "", "--at", "2030-01-01T10:00:00Z")
 	server.mustRefuse(t, "an account is required", "account", "rename", "", "--slug", "new-name")
 	server.mustHaveWritten(t, `POST /publications/post-1/variants/var-2/reschedule {"expected_revision":6,"other_variant_ids":[],"scheduled_at":"2030-01-01T10:00:00Z"}`)
+}
+
+// The path that changes single versions keeps those it is not sent.
+func TestReplacingVersionsSendsThemAsTheWholeSet(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "versions.json")
+	if err := os.WriteFile(file, []byte(`[{"social_account_id":"acc-1","body":"News","settings":null}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": `{"id":"post-1","workspace_id":"ws-1","revision":4}`, "PUT /publications/post-1": `{"id":"post-1","revision":5}`})
+	server.mustRun(t, "post", "variants", "post-1", "--file", file)
+	server.mustHaveWritten(t, `PUT /publications/post-1 {"expected_revision":4,"renditions":[{"body":"News","settings":null,"social_account_id":"acc-1"}]}`)
+}
+
+// An account can send one post to several places, such as two boards.
+func TestAnAccountMovesWithAllItsVersions(t *testing.T) {
+	server := newCommandServer(t, map[string]string{
+		"GET /publications/post-1": `{"id":"post-1","workspace_id":"ws-1","revision":6,"status":"scheduled","renditions":[{"id":"out","social_account_id":"acc-1","status":"published"},` +
+			`{"id":"soups","social_account_id":"acc-1","status":"scheduled"},{"id":"cakes","social_account_id":"acc-1","status":"scheduled"},{"id":"var-2","social_account_id":"acc-2","status":"published"}]}`,
+		"GET /posting-schedules/channel-free-slots":           `{"items":[{"social_account_id":"acc-1","at":"2030-01-02T10:00:00Z"},{"social_account_id":"acc-1","at":"2030-01-03T10:00:00Z"}]}`,
+		"POST /publications/post-1/variants/soups/reschedule": `{"id":"post-1","revision":7}`,
+		"POST /publications/post-1/variants/cakes/reschedule": `{"id":"post-1","revision":8}`,
+	})
+	server.mustRun(t, "post", "reschedule", "post-1", "news", "--at", "2030-01-01T10:00:00Z")
+	server.mustHaveWritten(t, `POST /publications/post-1/variants/soups/reschedule {"expected_revision":6,"other_variant_ids":["cakes"],"scheduled_at":"2030-01-01T10:00:00Z"}`)
+	server.mustRefuse(t, "does not wait on account acc-2", "post", "reschedule", "post-1", "videos", "--at", "2030-01-01T10:00:00Z")
+	for _, args := range [][]string{{"post", "reschedule", "post-1", "news", "--at", "next-slot"}, {"post", "schedule", "post-1", "--at", "next-slot"}} {
+		server.writes = nil
+		server.mustRun(t, args...)
+		server.mustHaveWritten(t,
+			`POST /publications/post-1/variants/soups/reschedule {"expected_revision":6,"other_variant_ids":[],"scheduled_at":"2030-01-02T10:00:00Z"}`,
+			`POST /publications/post-1/variants/cakes/reschedule {"expected_revision":7,"other_variant_ids":[],"scheduled_at":"2030-01-03T10:00:00Z"}`,
+		)
+		if asked := server.reads[len(server.reads)-1].query["per_channel"]; len(asked) != 1 || asked[0] != "2" {
+			t.Errorf("free times asked for: %v", asked)
+		}
+	}
 }
 
 func TestListFiltersAndRestoredMedia(t *testing.T) {
@@ -198,9 +234,9 @@ func TestNextSlotFollowsEachAccountsOwnQueue(t *testing.T) {
 	const renditions = `"renditions":[{"id":"var-1","social_account_id":"acc-1","status":"scheduled"},{"id":"var-2","social_account_id":"acc-2","status":"scheduled"}]`
 	server := newCommandServer(t, map[string]string{
 		"POST /publications":                                  `{"id":"new-1","revision":1,"status":"draft"}`,
-		"GET /publications/new-1":                             `{"id":"new-1","revision":1,"status":"draft"}`,
+		"GET /publications/new-1":                             `{"id":"new-1","workspace_id":"ws-1","revision":1,"status":"draft"}`,
 		"POST /publications/new-1/queue":                      `{"destinations":[{"social_account_id":"acc-1","scheduled_at":"2030-01-01T09:00:00Z"}]}`,
-		"GET /publications/post-1":                            `{"id":"post-1","revision":6,"status":"scheduled",` + renditions + `}`,
+		"GET /publications/post-1":                            `{"id":"post-1","workspace_id":"ws-1","revision":6,"status":"scheduled",` + renditions + `}`,
 		"GET /posting-schedules/channel-free-slots":           `{"items":[{"social_account_id":"acc-2","at":"2030-01-01T09:00:00Z"},{"social_account_id":"acc-1","at":"2030-01-02T10:00:00Z"}]}`,
 		"POST /publications/post-1/variants/var-1/reschedule": `{"id":"post-1","revision":8}`,
 		"POST /publications/post-1/variants/var-2/reschedule": `{"id":"post-1","revision":7}`,

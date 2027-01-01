@@ -7,6 +7,7 @@ async function schedule(expectedRevision: number) {
   const parameters: Record<string, unknown> = {
     resource: "post",
     operation: "schedule",
+    workspaceId: "ws",
     postId: { __rl: true, mode: "list", value: "post-1" },
     expectedRevision,
   };
@@ -24,7 +25,8 @@ async function schedule(expectedRevision: number) {
     helpers: {
       async httpRequestWithAuthentication(_type: string, options: any) {
         calls.push({ method: options.method, url: options.url, body: options.body });
-        return { statusCode: 200, headers: {}, body: { id: "post-1", revision: 4 } };
+        const body = { id: "post-1", workspace_id: "ws", revision: 4 };
+        return { statusCode: 200, headers: {}, body };
       },
     },
   } as any;
@@ -44,6 +46,7 @@ describe("the revision of a post action", () => {
 
   test("given by the workflow, is sent as it is", async () => {
     expect(await schedule(2)).toEqual([
+      { method: "GET", url: post, body: undefined },
       { method: "POST", url: `${post}/schedule`, body: { expected_revision: 2 } },
     ]);
   });

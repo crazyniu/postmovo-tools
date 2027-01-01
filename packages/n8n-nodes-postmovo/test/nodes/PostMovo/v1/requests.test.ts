@@ -76,7 +76,6 @@ const examples: Record<string, Example> = {
       social_account_ids: ["a1", "a2"],
       media: [{ media_id: "m2" }, { media_id: "m1" }],
       scheduled_at: "2027-01-09T10:00:00Z",
-      random_delay_minutes: 0,
       goal: "announce",
       metadata: { from: "n8n" },
     },
@@ -113,7 +112,7 @@ const examples: Record<string, Example> = {
       expectedRevision: 3,
       variantsJson: [{ social_account_id: "a1", body: "Short." }],
     },
-    sends: "PUT /publications/p1/renditions",
+    sends: "PUT /publications/p1",
     body: { expected_revision: 3, renditions: [{ social_account_id: "a1", body: "Short." }] },
   },
   "post.update": {
@@ -123,8 +122,9 @@ const examples: Record<string, Example> = {
   },
   "post.validate": { given: { workspaceId, postId }, sends: "POST /publications/p1/validate" },
   "postingSchedule.getNextAvailableSlot": {
-    given: { workspaceId: { mode: "list", value: "" } },
+    given: { workspaceId },
     sends: "GET /posting-schedules/next-slot",
+    qs: { workspace_id: "ws 1" },
   },
   "trackedLink.create": {
     given: {
@@ -177,20 +177,25 @@ const run = async (action: string, given: Record<string, unknown>) => {
   const list = RESOURCES.flatMap(({ value, actions }) =>
     value === resource ? actions.filter((entry) => entry.operation === operation) : [],
   )[0]?.list;
-  const body = typeof list === "string" ? { [list]: [], total: 0 } : list ? [] : { id: "x" };
+  const one = { id: "x", workspace_id: "ws 1" };
+  const body = typeof list === "string" ? { [list]: [], total: 0 } : list ? [] : one;
   const { context, sent } = fakeContext({
     parameters: { resource, operation, ...given },
-    answers: [{ body }],
+    answers: () => ({ body }),
   });
   await new PostMovoV1().execute.call(context);
   return sent;
 };
+const changesPost = /^post\.(cancel|publishNow|retryFailedVariants|schedule|setVariants|update)$/;
 
 describe("the request of each action", () => {
   for (const [action, { given, sends, qs, body }] of Object.entries(examples)) {
     test(action, async () => {
-      const [request, ...others] = await run(action, given);
-      expect(others).toEqual([]);
+      const sent = await run(action, given);
+      const request = sent.pop()!;
+      expect(sent.map(({ method, url }) => `${method} ${url}`)).toEqual(
+        changesPost.test(action) ? [`GET ${ORIGIN}/api/v1/publications/p1`] : [],
+      );
       expect(`${request.method} ${request.url}`).toBe(sends.replace(" /", ` ${ORIGIN}/api/v1/`));
       expect(request.qs).toEqual(qs);
       expect(request.body).toEqual(body);
@@ -212,6 +217,20 @@ describe("the request of each action", () => {
   });
 });
 
+test("a new post has the delay of the workspace, or the one that was given", async () => {
+  const delays = [undefined, -1, "-1", 0, 15];
+  const sent = await Promise.all(
+    delays.map((randomDelayMinutes) => run("post.create", { workspaceId, randomDelayMinutes })),
+  );
+  expect(sent.map(([{ body }]) => body.random_delay_minutes)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    0,
+    15,
+  ]);
+});
+
 describe("a field that cannot be right stops the action before anything is sent", () => {
   const cases: [string, string, Record<string, unknown>, string][] = [
     ["a JSON text that is none", "post.create", { advancedJson: "{goal}" }, "Advanced JSON"],
@@ -224,6 +243,13 @@ describe("a field that cannot be right stops the action before anything is sent"
       "Expected Revision",
     ],
     ["a post that is not chosen", "post.get", { postId: id("") }, "Post is missing"],
+    [
+      "a workspace that is not chosen",
+      "postingSchedule.getNextAvailableSlot",
+      { workspaceId: { mode: "list", value: "" } },
+      "Workspace is missing",
+    ],
+    ["no workspace for a post", "post.publishNow", { workspaceId: "" }, "Workspace is missing"],
     ["an ID that leads to another address", "post.get", { postId: id("..") }, "Post is not an ID"],
   ];
   for (const [name, action, given, message] of cases) {

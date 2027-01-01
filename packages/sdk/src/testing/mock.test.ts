@@ -178,3 +178,10 @@ it("the history lists every operation and every read, and reset starts anew", as
   expect(mock.history()).toEqual([]);
   expect((await mock.posts.create(input)).id).toBe("pub-1");
 });
+
+it("makes one draft of calls with the same idempotency key", async () => {
+  const mock = new MockPostMovo();
+  const first = await mock.posts.create(input, { idempotencyKey: "row-1" });
+  expect(await mock.posts.create(input, { idempotencyKey: "row-1" })).toEqual(first);
+  expect((await mock.posts.create(input, { idempotencyKey: "row-2" })).id).not.toBe(first.id);
+});

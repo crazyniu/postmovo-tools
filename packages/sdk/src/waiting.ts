@@ -3,6 +3,8 @@ import { invalid, PostMovoError } from "./errors.js";
 
 const DEFAULT_WAIT_MS = 120_000;
 const DEFAULT_INTERVAL_MS = 3_000;
+/** Asked for more, the server gives a page of its usual size, which would look like the last one. */
+const LARGEST_PAGE = 200;
 
 export interface WaitOptions {
   /** How long to wait at most. 120,000 when left out; 0 reads the state once. */
@@ -12,7 +14,7 @@ export interface WaitOptions {
 }
 
 export interface OffsetPageOptions {
-  /** Items per page. 100 when left out. */
+  /** Items per page. 100 when left out, 200 at most. */
   limit?: number | undefined;
   /** Pages with items to read at most. 100 when left out. */
   maxPages?: number | undefined;
@@ -52,10 +54,11 @@ export async function* iterateOffsetPages<T>(
   fetchPage: (offset: number, limit: number) => Promise<readonly T[]> | readonly T[],
   options: OffsetPageOptions = {},
 ): AsyncGenerator<T, void, undefined> {
-  const { limit = 100, maxPages = 100, maxItems = 10_000 } = options;
-  for (const [name, bound] of Object.entries({ limit, maxPages, maxItems })) {
+  const { limit: asked = 100, maxPages = 100, maxItems = 10_000 } = options;
+  for (const [name, bound] of Object.entries({ limit: asked, maxPages, maxItems })) {
     if (!(bound > 0)) throw invalid(`\`${name}\` must be above 0.`);
   }
+  const limit = Math.min(asked, LARGEST_PAGE);
   let items = 0;
   for (let page = 1; ; page += 1) {
     const found = await fetchPage(items, limit);

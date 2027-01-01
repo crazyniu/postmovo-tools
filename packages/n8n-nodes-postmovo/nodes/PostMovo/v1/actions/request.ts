@@ -22,10 +22,11 @@ export function buildRequest(action: Action, read: ReadField, timeZone: string):
   let below: IDataObject = {};
   let path = action.path;
   for (const field of action.fields) {
-    if (field.place === "own") continue;
     const value = valueOf(field, read(field.name, field.default ?? ""), timeZone);
+    const needed = field.place === "path" || (field.type === "picker" && field.required);
+    if (needed && value === undefined) throw new Error(`${field.label} is missing`);
+    if (field.place === "own") continue;
     if (field.place === "path") {
-      if (value === undefined) throw new Error(`${field.label} is missing`);
       path = path.replace(`{${field.key}}`, segment(field.label, String(value)));
     } else if (value === undefined) {
       continue;
@@ -54,6 +55,7 @@ function valueOf(field: Field, raw: unknown, timeZone: string): unknown {
   if (isEmpty(value)) return undefined;
   switch (field.type) {
     case "number":
+      if (Number(value) === field.unset) return undefined;
       if (Number.isFinite(Number(value))) return Number(value);
       throw new Error(`${field.label} is not a number: ${String(value)}`);
     case "dateTime":

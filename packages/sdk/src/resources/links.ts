@@ -26,7 +26,9 @@ export class Links {
     links: TrackedLinkInput[],
   ): Promise<TrackedLink[]> {
     const body = { request_id: requestId, links };
-    return (await this.#http.post<{ links: TrackedLink[] }>(linksPath(workspaceId), body)).links;
+    const path = linksPath(workspaceId);
+    const options = { repeatable: true };
+    return (await this.#http.post<{ links: TrackedLink[] }>(path, body, options)).links;
   }
 
   /** Replaces every field that can be changed: what is left out is cleared. */

@@ -77,6 +77,7 @@ type Token struct {
 // Publication is a post with the versions of its channels.
 type Publication struct {
 	ID          string      `json:"id"`
+	WorkspaceID string      `json:"workspace_id"`
 	Status      string      `json:"status"`
 	Title       string      `json:"title"`
 	SourceText  string      `json:"source_text"`

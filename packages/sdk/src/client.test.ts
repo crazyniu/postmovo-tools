@@ -168,7 +168,7 @@ describe("a repetition", () => {
     ].map(failure);
     await vi.advanceTimersByTimeAsync(10_000);
     const codes = (await Promise.all(calls)).map(({ code }) => code);
-    expect(codes).toEqual(["server", "server", "server", "server", "network"]);
+    expect(codes).toEqual(["ambiguous", "ambiguous", "ambiguous", "ambiguous", "network"]);
     expect(sent).toHaveLength(5);
   });
 });
@@ -204,21 +204,46 @@ describe("an error", () => {
       402: ["payment_required", "never"],
       403: ["forbidden", "never"],
       404: ["not_found", "never"],
-      408: ["network", "after-delay"],
+      408: ["ambiguous", "reconcile-first"],
       409: ["conflict", "never"],
       410: ["validation", "never"],
       413: ["validation", "never"],
       415: ["validation", "never"],
       422: ["validation", "never"],
       429: ["rate_limited", "after-delay"],
-      500: ["server", "after-delay"],
-      504: ["server", "after-delay"],
+      500: ["ambiguous", "reconcile-first"],
+      504: ["ambiguous", "reconcile-first"],
     };
     for (const [status, [code, disposition]] of Object.entries(wanted)) {
       const { http } = fakeServer([json({ detail: "No." }, Number(status))]);
       const error = await failure(http().post("/jobs", {}));
       expect(error).toMatchObject({ status: Number(status), code, disposition });
       expect(error.retryable).toBe(disposition === "after-delay");
+    }
+  });
+
+  it("tells whether the lost answer of a write leaves a doubt", async () => {
+    const input = { workspace_id: "ws", title: "T", source_text: "S", content_profile: "thread" };
+    const reply = { workspace_id: "ws", action: "reply" as const, message: "Thanks" };
+    const calls: [(client: PostMovo) => Promise<unknown>, string, string][] = [
+      [({ posts }) => posts.create(input), "ambiguous", "ambiguous"],
+      [({ posts }) => posts.create(input, { idempotencyKey: " " }), "ambiguous", "ambiguous"],
+      [({ posts }) => posts.create(input, { idempotencyKey: "row-1" }), "network", "server"],
+      [({ posts }) => posts.publishNow("p", 1), "ambiguous", "ambiguous"],
+      [({ posts }) => posts.validate("p"), "network", "server"],
+      [({ inbox }) => inbox.act("i", reply), "ambiguous", "ambiguous"],
+      [
+        ({ inbox }) => inbox.act("i", { ...reply, client_operation_id: "answer-1" }),
+        "network",
+        "server",
+      ],
+      [({ links }) => links.create("ws", "order-1", []), "network", "server"],
+    ];
+    for (const [call, lost, broken] of calls) {
+      const { client } = fakeServer([new Error("connection reset"), json({}, 502)]);
+      const error = await failure(call(client()));
+      expect(error).toMatchObject({ code: lost, retryable: lost === "network" });
+      expect((await failure(call(client()))).code).toBe(broken);
     }
   });
 

@@ -31,7 +31,7 @@ func postReplyCommand() *cobra.Command {
 	var body, file, parentID, at string
 	cmd := &cobra.Command{
 		Use: "reply <variant-id>", Short: "Reply to your own published post on one network", Args: cobra.ExactArgs(1),
-		Long: "Reply to your own published post on one network. `postmovo post view` lists the variant ID of each channel.",
+		Long: "Reply to your own published post on one network. `postmovo post view` lists the variant ID of each channel. Networks without replies below a post, such as blogs, refuse it.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			text, err := replyText(cmd, body, file)
 			if err != nil {
@@ -40,7 +40,7 @@ func postReplyCommand() *cobra.Command {
 			if isQueueSchedule(at) {
 				return errors.New("a reply cannot join the queue: --at needs a time")
 			}
-			cfg, client, _, settings, err := signedInFor(cmd)
+			cfg, client, workspaceID, settings, err := signedInFor(cmd)
 			if err != nil {
 				return err
 			}
@@ -48,11 +48,17 @@ func postReplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			raw, result, err := postAction(cmd, client, http.MethodPost, "/renditions/"+url.PathEscape(args[0])+"/reply", nil, struct {
-				Body     string     `json:"body"`
-				ParentID string     `json:"parent_id,omitempty"`
-				RunAt    *time.Time `json:"run_at,omitempty"`
-			}{text, parentID, when.at})
+			reply := struct {
+				Body        string     `json:"body"`
+				ParentID    string     `json:"parent_id,omitempty"`
+				RunAt       *time.Time `json:"run_at,omitempty"`
+				WorkspaceID string     `json:"workspace_id,omitempty"`
+			}{Body: text, ParentID: parentID, RunAt: when.at}
+			if when.at != nil {
+				// The time was read in the zone of this workspace, so the variant has to be there.
+				reply.WorkspaceID = workspaceID
+			}
+			raw, result, err := postAction(cmd, client, http.MethodPost, "/renditions/"+url.PathEscape(args[0])+"/reply", nil, reply)
 			if err != nil {
 				return err
 			}

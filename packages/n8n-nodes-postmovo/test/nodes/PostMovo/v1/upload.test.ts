@@ -98,14 +98,14 @@ describe("the upload of a file", () => {
   });
 
   test("ends at once when the workspace has the file", async () => {
-    const known = { media_id: "m9", deduped: true };
-    const { json, sent } = await upload([{ body: known }]);
-    expect(json).toEqual(known);
+    const media = { id: "m9", original_filename: "old.png", deduped: true };
+    const { json, sent } = await upload([{ body: { media_id: "m9", deduped: true, media } }]);
+    expect(json).toEqual(media);
     expect(sent).toHaveLength(1);
   });
 
   test("names the file as the person says, or by a word of ours when it has no name", async () => {
-    const answers = [{ body: { deduped: true } }];
+    const answers = [{ body: { deduped: true, media: { id: "m9" } } }];
     const named = await upload(answers, { fileName: "own.jpg", mimeType: "image/jpeg" });
     expect(named.sent[0]?.body).toMatchObject({ filename: "own.jpg", mime_type: "image/jpeg" });
     const bare = await upload(answers, {}, { fileName: undefined, mimeType: undefined });

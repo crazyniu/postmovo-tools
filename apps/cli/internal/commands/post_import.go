@@ -20,7 +20,9 @@ import (
 
 const (
 	maxImportRows = 200
-	importToQueue = "queue"
+	// The server takes no more.
+	maxTagsPerPost = 50
+	importToQueue  = "queue"
 )
 
 var importColumns = []string{"text", "title", "accounts", "schedule", "media", "alt_text", "tags"}
@@ -244,12 +246,11 @@ func (row *importRow) resolve(timezone string, record map[string]string, account
 		return err
 	}
 	row.AccountIDs = accountpicker.IDs(chosen)
-	for _, name := range splitCell(record["tags"]) {
-		tag, err := matchTag(tags, name)
-		if err != nil {
-			return err
-		}
-		row.TagIDs = append(row.TagIDs, tag.ID)
+	if row.TagIDs, err = matchTags(tags, splitCell(record["tags"])); err != nil {
+		return err
+	}
+	if len(row.TagIDs) > maxTagsPerPost {
+		return fmt.Errorf("a post takes at most %d tags", maxTagsPerPost)
 	}
 	if err := checkMedia(mediaOfFlags(row.Media, row.AltText), existingMedia); err != nil {
 		return err
@@ -296,7 +297,7 @@ func importPost(cmd *cobra.Command, client *api.Client, workspaceID string, row 
 		}
 		row.Status = "scheduled"
 	case row.Queue:
-		if err := queueNewPost(cmd, client, post.ID); err != nil {
+		if err := queueNewPost(cmd, client, post); err != nil {
 			return fmt.Errorf("draft saved, but not queued: %w", err)
 		}
 		row.Status = "queued"

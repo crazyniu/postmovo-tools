@@ -14,16 +14,27 @@ const keyedAttempts = 3
 
 var keyedRetryDelay = time.Second
 
+type namedRequest struct {
+	key     string
+	repeats bool
+}
+
 // WithRequestKey names the write made with this context. The server answers a
 // repeated key with the first result, so an interrupted request is sent again
 // without writing twice. Use it only for operations that accept Idempotency-Key.
 func WithRequestKey(ctx context.Context, key string) context.Context {
-	return context.WithValue(ctx, requestKeyContext{}, key)
+	return context.WithValue(ctx, requestKeyContext{}, namedRequest{key: key, repeats: key != ""})
 }
 
-func requestKey(ctx context.Context) string {
-	key, _ := ctx.Value(requestKeyContext{}).(string)
-	return key
+// WithUnprovenKey names a write to an operation that perhaps ignores the name.
+// It is sent once: only who knows the operation can say that a repeat is safe.
+func WithUnprovenKey(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, requestKeyContext{}, namedRequest{key: key})
+}
+
+func requestName(ctx context.Context) namedRequest {
+	name, _ := ctx.Value(requestKeyContext{}).(namedRequest)
+	return name
 }
 
 // interruptedResponse means that success headers arrived, but the response

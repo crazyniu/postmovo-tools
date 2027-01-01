@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	draftedThread = `{"id":"post-1","status":"draft","revision":4,"title":"My title","source_text":"One\n\nTwo\n\nThree","content_profile":"thread",
+	draftedThread = `{"id":"post-1","workspace_id":"ws-1","status":"draft","revision":4,"title":"My title","source_text":"One\n\nTwo\n\nThree","content_profile":"thread",
 "segments":[
  {"id":"s1","body":"One","title":"T","settings":{"mentions":{"spans":[]},"reply":"x"},"media":[{"id":"m1","role":"attachment","alt_text":"","settings":{"fit":"cover"},"thumbnail_timestamp_ms":5},{"id":"card","role":"text_card"}]},
  {"id":"s2","body":"Two","settings":{"poll":{"options":["a"]}},"media":[]},
@@ -50,7 +50,7 @@ func TestChangingTheFilesKeepsTheOtherBlocks(t *testing.T) {
 func TestATitleSomebodyWroteStays(t *testing.T) {
 	server := newCommandServer(t, map[string]string{"PUT /publications/post-1": `{"id":"post-1"}`})
 	for title, want := range map[string]any{"Old text": "New text", "Untitled post": "New text", "My title": nil} {
-		server.routes["GET /publications/post-1"] = `{"id":"post-1","status":"draft","revision":4,"title":"` + title + `","source_text":"Old text\nand more"}`
+		server.routes["GET /publications/post-1"] = `{"id":"post-1","workspace_id":"ws-1","status":"draft","revision":4,"title":"` + title + `","source_text":"Old text\nand more"}`
 		server.mustRun(t, "post", "update", "post-1", "--content", "New text\nand more")
 		if got := server.writes[len(server.writes)-1].body["title"]; got != want {
 			t.Errorf("title %q became %v, want %v", title, got, want)
@@ -60,29 +60,66 @@ func TestATitleSomebodyWroteStays(t *testing.T) {
 
 func TestOnlyForceOverwritesTheChangeOfSomebodyElse(t *testing.T) {
 	const save = "PUT /publications/post-1"
-	server := newCommandServer(t, map[string]string{"GET /publications/post-1": `{"id":"post-1","revision":4}`, save: `{"id":"post-1"}`})
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": `{"id":"post-1","workspace_id":"ws-1","revision":4}`, save: `{"id":"post-1"}`})
 	saves := 0
 	server.before = func(route string) {
 		if route == save {
 			saves++
 			server.status[save] = map[bool]int{true: 409, false: 200}[saves%2 == 1]
-			server.routes["GET /publications/post-1"] = `{"id":"post-1","revision":5}`
+			server.routes["GET /publications/post-1"] = `{"id":"post-1","workspace_id":"ws-1","revision":5}`
 		}
 	}
 	if _, err := server.run(t, "post", "update", "post-1", "--title", "New"); err == nil || saves != 1 {
 		t.Errorf("without --force: err = %v after %d requests", err, saves)
 	}
-	saves, server.writes, server.routes["GET /publications/post-1"] = 0, nil, `{"id":"post-1","revision":4}`
+	saves, server.writes, server.routes["GET /publications/post-1"] = 0, nil, `{"id":"post-1","workspace_id":"ws-1","revision":4}`
 	server.mustRun(t, "post", "update", "post-1", "--title", "New", "--force")
 	server.mustHaveWritten(t, save+` {"expected_revision":4,"title":"New"}`, save+` {"expected_revision":5,"title":"New"}`)
 }
 
 func TestAPostIsScheduledInTheStateItHasWithItsTime(t *testing.T) {
 	server := newCommandServer(t, map[string]string{
-		"GET /publications/post-1": `{"id":"post-1","revision":4}`, "PUT /publications/post-1": `{"id":"post-1","revision":5}`, "POST /publications/post-1/schedule": `{"message":"scheduled"}`,
+		"GET /publications/post-1": `{"id":"post-1","workspace_id":"ws-1","revision":4}`, "PUT /publications/post-1": `{"id":"post-1","revision":5}`, "POST /publications/post-1/schedule": `{"message":"scheduled"}`,
 	})
 	server.mustRun(t, "post", "schedule", "post-1", "--at", "2030-01-01T10:00:00+0800")
 	server.mustHaveWritten(t, `PUT /publications/post-1 {"expected_revision":4,"scheduled_at":"2030-01-01T10:00:00+08:00"}`, `POST /publications/post-1/schedule {"expected_revision":5}`)
+}
+
+// The chosen workspace is ws-1, and the key opens ws-2 as well.
+func TestAPostIsPlannedInTheTimeZoneOfItsOwnWorkspace(t *testing.T) {
+	server := newCommandServer(t, map[string]string{
+		"GET /workspaces/ws-1/settings": `{"timezone":"Asia/Taipei"}`,
+		"GET /workspaces/ws-2/settings": `{"timezone":"America/New_York"}`,
+		"GET /publications/post-1":      `{"id":"post-1","workspace_id":"ws-2","revision":4,"status":"scheduled","renditions":[{"id":"var-1","social_account_id":"acc-1","status":"scheduled"}]}`,
+		"PUT /publications/post-1":      `{"id":"post-1","revision":5}`, "POST /publications/post-1/schedule": `{"message":"scheduled"}`,
+		"POST /publications/post-1/variants/var-1/reschedule": `{"id":"post-1","revision":5}`,
+		"GET /posting-schedules/channel-free-slots":           `{"items":[{"social_account_id":"acc-1","at":"2030-01-01T09:00:00Z"}]}`,
+		"POST /renditions/var-1/reply":                        `{"message":"reply queued"}`,
+	})
+	nine := "2030-01-31T09:00:00-05:00"
+	server.mustRun(t, "post", "schedule", "post-1", "--at", "2030-01-31 09:00")
+	server.mustRun(t, "post", "update", "post-1", "--schedule", "2030-01-31 09:00")
+	server.mustRun(t, "post", "reschedule", "post-1", "news", "--at", "2030-01-31 09:00")
+	server.mustHaveWritten(t, `PUT /publications/post-1 {"expected_revision":4,"scheduled_at":"`+nine+`"}`, `POST /publications/post-1/schedule {"expected_revision":5}`,
+		`PUT /publications/post-1 {"expected_revision":4,"scheduled_at":"`+nine+`"}`,
+		`POST /publications/post-1/variants/var-1/reschedule {"expected_revision":4,"other_variant_ids":[],"scheduled_at":"2030-01-31T14:00:00Z"}`)
+	server.mustRun(t, "post", "schedule", "post-1", "--at", "next-slot")
+	for _, read := range server.reads {
+		if asked := read.query["workspace_id"]; asked != nil && asked[0] != "ws-2" {
+			t.Errorf("%s was asked for %s", read.path, asked)
+		}
+	}
+
+	// A variant ID does not say where the post is, so the server compares.
+	server.writes = nil
+	server.mustRun(t, "post", "reply", "var-1", "--body", "Hi", "--at", "2030-01-31 09:00")
+	server.mustRun(t, "post", "reply", "var-1", "--body", "Hi")
+	for i, want := range []any{"ws-1", nil} {
+		if sent := server.writes[i].body["workspace_id"]; sent != want {
+			t.Errorf("reply %d was sent for workspace %v, want %v", i+1, sent, want)
+		}
+	}
+	server.mustHaveWritten(t, `POST /renditions/var-1/reply {"body":"Hi","run_at":"2030-01-31T09:00:00+08:00"}`, `POST /renditions/var-1/reply {"body":"Hi"}`)
 }
 
 func TestAScriptIsNotAskedHowATimeWasMeant(t *testing.T) {
@@ -96,7 +133,7 @@ func TestAScriptIsNotAskedHowATimeWasMeant(t *testing.T) {
 }
 
 func TestADeletionWaitsForAYes(t *testing.T) {
-	server := newCommandServer(t, map[string]string{"GET /publications/post-1": `{"id":"post-1","status":"draft","revision":4}`, "DELETE /publications/post-1": ""})
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": `{"id":"post-1","workspace_id":"ws-1","status":"draft","revision":4}`, "DELETE /publications/post-1": ""})
 	pipeToStdin(t, "no\n")
 	if out := server.mustRun(t, "post", "delete", "post-1"); !strings.Contains(out, "Canceled.") || len(server.writes) != 0 {
 		t.Errorf("after a no: %s, writes %v", out, server.writes)
