@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { parseNpmPackResult } from "./npm-registry.mjs";
 
-const REPOSITORY = "git+https://github.com/crazyniu/postmovo-tools.git";
+const REPOSITORY = "git+https://github.com/postmovo/postmovo-tools.git";
 const NODE_TYPE = "@postmovo/n8n-nodes-postmovo.postMovo";
 const ALWAYS = ["README.md", "LICENSE", "package.json"];
 

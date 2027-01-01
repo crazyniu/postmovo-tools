@@ -20,7 +20,7 @@ bun run check                      # SDK, npm wrapper and n8n node: types, tests
 cd apps/cli && go test ./...       # command-line tool
 ```
 
-The code is written in PostMovo's own repository and copied here, so a pull request is applied there and arrives with the next copy. Questions and faults: [open an issue](https://github.com/crazyniu/postmovo-tools/issues).
+The code is written in PostMovo's own repository and copied here, so a pull request is applied there and arrives with the next copy. Questions and faults: [open an issue](https://github.com/postmovo/postmovo-tools/issues).
 
 ## Releases
 
