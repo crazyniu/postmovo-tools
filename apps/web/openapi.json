@@ -170,7 +170,7 @@
 						"type": "string"
 					},
 					"accepted_legal": {
-						"description": "Whether the user accepts the current Terms and acknowledges the Privacy Policy",
+						"description": "Whether the person accepts the current terms and has read the privacy policy",
 						"type": "boolean"
 					}
 				},
@@ -502,9 +502,9 @@
 				"required": [
 					"id",
 					"workspace_id",
+					"original_filename",
 					"mime_type",
 					"size",
-					"original_filename",
 					"width",
 					"height",
 					"duration_ms",
@@ -835,6 +835,27 @@
 				"required": ["id", "name", "role", "timezone", "created_at"],
 				"type": "object"
 			},
+			"AccountGain": {
+				"additionalProperties": false,
+				"properties": {
+					"account_id": {
+						"type": "string"
+					},
+					"engagement": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"platform": {
+						"type": "string"
+					},
+					"visibility": {
+						"format": "int64",
+						"type": "integer"
+					}
+				},
+				"required": ["account_id", "platform", "visibility", "engagement"],
+				"type": "object"
+			},
 			"AccountOverview": {
 				"additionalProperties": false,
 				"properties": {
@@ -1004,11 +1025,11 @@
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current account password",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
@@ -1329,11 +1350,11 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "Recovery-code challenge ID",
+						"description": "ID that came with the codes",
 						"type": "string"
 					},
 					"recovery_codes_saved": {
-						"description": "Explicit acknowledgement that the one-time recovery codes were saved",
+						"description": "Whether the person saved the codes",
 						"type": "boolean"
 					}
 				},
@@ -1451,7 +1472,7 @@
 						"type": "string"
 					},
 					"authenticated": {
-						"description": "Whether the request has a credential authorized for application bootstrap",
+						"description": "Whether the credential of the request can open the app",
 						"type": "boolean"
 					},
 					"paused_workspaces": {
@@ -1490,33 +1511,28 @@
 				"additionalProperties": false,
 				"properties": {
 					"avatar_url": {
-						"description": "Profile avatar URL",
-						"type": "string"
-					},
-					"composer_experience": {
-						"description": "Preferred composer experience",
-						"enum": ["specialized", "unified"],
+						"description": "Address of the profile picture",
 						"type": "string"
 					},
 					"created_at": {
-						"description": "Account creation time",
+						"description": "When the account was made",
 						"format": "date-time",
 						"type": "string"
 					},
 					"display_name": {
-						"description": "User display name",
+						"description": "Name the person goes by",
 						"type": "string"
 					},
 					"email": {
-						"description": "User email address",
+						"description": "Address the person signs in with",
 						"type": "string"
 					},
 					"email_verified": {
-						"description": "Whether the account email address is verified",
+						"description": "Whether the address is confirmed",
 						"type": "boolean"
 					},
 					"has_password": {
-						"description": "Whether this account has a local password credential",
+						"description": "Whether the account has a password",
 						"type": "boolean"
 					},
 					"id": {
@@ -1524,32 +1540,32 @@
 						"type": "string"
 					},
 					"is_admin": {
-						"description": "Whether this user can manage instance-level settings",
+						"description": "Whether the person manages the instance",
 						"type": "boolean"
 					},
 					"legal_acceptance_required": {
-						"description": "Whether the current hosted policy still needs acceptance",
+						"description": "Whether the current terms still wait for a yes",
 						"type": "boolean"
 					},
 					"legal_accepted_at": {
-						"description": "When the current account policy was accepted",
+						"description": "When the person accepted them",
 						"format": "date-time",
 						"type": "string"
 					},
 					"password_usable": {
-						"description": "Whether the local password can currently be used for sign-in and sensitive-action reauthentication",
+						"description": "Whether the person can sign in and confirm actions with it",
 						"type": "boolean"
 					},
 					"privacy_version": {
-						"description": "Privacy version acknowledged by the user",
+						"description": "Version of the privacy policy the person accepted",
 						"type": "string"
 					},
 					"terms_version": {
-						"description": "Terms version accepted by the user",
+						"description": "Version of the terms the person accepted",
 						"type": "string"
 					},
 					"username": {
-						"description": "Unique public username",
+						"description": "Unique name others can see",
 						"type": "string"
 					}
 				},
@@ -1559,7 +1575,6 @@
 					"username",
 					"display_name",
 					"avatar_url",
-					"composer_experience",
 					"is_admin",
 					"legal_acceptance_required",
 					"created_at",
@@ -1573,7 +1588,7 @@
 				"additionalProperties": false,
 				"properties": {
 					"approver_review_only": {
-						"description": "Whether members with the approver role are limited to posts sent to them for review plus scheduled and published posts",
+						"description": "Whether approvers see only what waits for their review, what is scheduled and what is published",
 						"type": "boolean"
 					},
 					"avatar_url": {
@@ -1581,14 +1596,6 @@
 					},
 					"color": {
 						"type": "string"
-					},
-					"media_cleanup_days": {
-						"default": 14,
-						"deprecated": true,
-						"description": "Deprecated compatibility value. Always 14; temporary-media cleanup cannot be configured.",
-						"enum": [14],
-						"format": "int64",
-						"type": "integer"
 					},
 					"name": {
 						"type": "string"
@@ -1598,7 +1605,7 @@
 						"type": "integer"
 					},
 					"require_client_review": {
-						"description": "Whether every post needs an assigned client's approval of its current version before it can be scheduled or published",
+						"description": "Whether a post goes out only after an assigned client approved its current version",
 						"type": "boolean"
 					},
 					"slot_end_hour": {
@@ -1627,7 +1634,6 @@
 					"color",
 					"timezone",
 					"week_start",
-					"media_cleanup_days",
 					"random_delay_minutes",
 					"slot_start_hour",
 					"slot_end_hour",
@@ -1938,6 +1944,10 @@
 					"email_verification_required": {
 						"type": "boolean"
 					},
+					"human_check_key": {
+						"description": "Site key of the Turnstile widget on the forms that ask for a human check",
+						"type": "string"
+					},
 					"legal_acceptance_required": {
 						"type": "boolean"
 					},
@@ -1987,39 +1997,39 @@
 						"type": "string"
 					},
 					"email_delivery_status": {
-						"description": "Whether the latest verification email delivery request succeeded",
+						"description": "Whether the latest mail could be handed over",
 						"enum": ["sent", "failed"],
 						"type": "string"
 					},
 					"email_verification_email": {
-						"description": "Email address receiving the verification code",
+						"description": "Address the code goes to",
 						"type": "string"
 					},
 					"email_verification_id": {
-						"description": "Opaque email verification challenge ID",
+						"description": "Names the mailed code when it is typed or asked for again",
 						"type": "string"
 					},
 					"mfa_methods": {
-						"description": "MFA verification methods available for this login challenge",
+						"description": "What the second step can be done with",
 						"items": {
 							"type": "string"
 						},
 						"type": ["array", "null"]
 					},
 					"mfa_token": {
-						"description": "Pending MFA token for follow-up verification",
+						"description": "Names this sign-in in the second step",
 						"type": "string"
 					},
 					"requires_email_verification": {
-						"description": "Whether a six-digit email code must be confirmed before sign-in",
+						"description": "Whether the code from the mail is still missing",
 						"type": "boolean"
 					},
 					"requires_mfa": {
-						"description": "Whether the login requires a second factor",
+						"description": "Whether a second step is still missing",
 						"type": "boolean"
 					},
 					"token": {
-						"description": "JWT authentication token",
+						"description": "Session token for clients that are no browser page",
 						"type": "string"
 					},
 					"user": {
@@ -2142,7 +2152,7 @@
 						"type": "string"
 					},
 					"media_ids": {
-						"description": "Array of media IDs to delete",
+						"description": "IDs of 1 to 100 media",
 						"items": {
 							"type": "string"
 						},
@@ -2163,12 +2173,12 @@
 						"type": "string"
 					},
 					"deleted": {
-						"description": "Number of media deleted",
+						"description": "Number of media in Trash now",
 						"format": "int64",
 						"type": "integer"
 					},
 					"failed_ids": {
-						"description": "IDs that could not be deleted (in use)",
+						"description": "IDs that stay: a post needs them, they do not exist, or the caller may not delete them",
 						"items": {
 							"type": "string"
 						},
@@ -2176,36 +2186,6 @@
 					}
 				},
 				"required": ["deleted", "failed_ids"],
-				"type": "object"
-			},
-			"BatchDeletePostingSchedulesInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": [
-							"https://example.com/api/v1/schemas/BatchDeletePostingSchedulesInputBody.json"
-						],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"ids": {
-						"description": "Schedule slot IDs from one weekly time row. Missing IDs are ignored for safe retries.",
-						"items": {
-							"type": "string"
-						},
-						"maxItems": 7,
-						"minItems": 1,
-						"type": ["array", "null"]
-					},
-					"workspace_id": {
-						"description": "Workspace owning the schedule slots",
-						"minLength": 1,
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id", "ids"],
 				"type": "object"
 			},
 			"BeginEmailChangeInputBody": {
@@ -2219,12 +2199,12 @@
 						"type": "string"
 					},
 					"new_email": {
-						"description": "New sign-in email address",
+						"description": "Address to sign in with from now on",
 						"format": "email",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time grant for identity.email.change",
+						"description": "Grant for identity.email.change, good for one use",
 						"minLength": 1,
 						"type": "string"
 					}
@@ -2243,7 +2223,7 @@
 						"type": "string"
 					},
 					"mfa_token": {
-						"description": "Pending MFA challenge token",
+						"description": "Token from the first step",
 						"type": "string"
 					}
 				},
@@ -2261,7 +2241,7 @@
 						"type": "string"
 					},
 					"action": {
-						"description": "Sensitive action the one-time grant authorizes",
+						"description": "What the grant is for",
 						"minLength": 1,
 						"type": "string"
 					}
@@ -2282,19 +2262,58 @@
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current password for re-authentication",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"name": {
-						"description": "Optional passkey label",
+						"description": "What the person calls the passkey; may be empty",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
-				"required": ["current_password", "name"],
+				"required": ["name", "current_password"],
+				"type": "object"
+			},
+			"BeginWithdrawalInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/BeginWithdrawalInputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"address": {
+						"description": "The wallet's address on that network",
+						"maxLength": 128,
+						"type": "string"
+					},
+					"amount": {
+						"description": "US cents",
+						"format": "int64",
+						"minimum": 1,
+						"type": "integer"
+					},
+					"coin": {
+						"enum": ["USDT", "USDC"],
+						"type": "string"
+					},
+					"network": {
+						"description": "ID of a network the coin goes out on",
+						"maxLength": 32,
+						"type": "string"
+					},
+					"reauth_grant": {
+						"description": "One-time grant for balance.withdraw",
+						"minLength": 1,
+						"type": "string"
+					}
+				},
+				"required": ["amount", "coin", "network", "address", "reauth_grant"],
 				"type": "object"
 			},
 			"Blocker": {
@@ -2329,8 +2348,8 @@
 						"type": "string"
 					},
 					"intent": {
-						"description": "Typed execution intent; certification_test requires an unscoped instance administrator",
-						"enum": ["production", "certification_test"],
+						"description": "Typed execution intent",
+						"enum": ["production"],
 						"type": "string"
 					},
 					"workspace_id": {
@@ -2457,11 +2476,11 @@
 						},
 						"type": ["array", "null"]
 					},
-					"openpost_queued": {
-						"type": "boolean"
-					},
 					"output_profile": {
 						"type": "string"
+					},
+					"postmovo_queued": {
+						"type": "boolean"
 					},
 					"profile": {
 						"type": "string"
@@ -2506,7 +2525,7 @@
 					"media_shapes",
 					"label",
 					"native_scheduling",
-					"openpost_queued",
+					"postmovo_queued",
 					"requires_app_review",
 					"requires_public_media",
 					"media",
@@ -2555,21 +2574,21 @@
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current password",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"new_password": {
-						"description": "New password",
+						"description": "At least 12 characters",
 						"maxLength": 1024,
 						"minLength": 12,
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
-				"required": ["current_password", "new_password"],
+				"required": ["new_password", "current_password"],
 				"type": "object"
 			},
 			"ChangePasswordOutputBody": {
@@ -2901,7 +2920,7 @@
 						"type": "string"
 					},
 					"accept_pending": {
-						"description": "Allow a 202 response while the server verifies a large upload in the background. Call complete again after Retry-After seconds until it returns 200.",
+						"description": "The client understands 202: the server is still reading a large file. Call again after the seconds of Retry-After until the answer is 200",
 						"type": "boolean"
 					},
 					"workspace_id": {
@@ -2923,7 +2942,7 @@
 						"type": "string"
 					},
 					"code": {
-						"description": "Six-digit code sent to the new address",
+						"description": "Six digits from the mail to the new address",
 						"maxLength": 6,
 						"minLength": 6,
 						"pattern": "^[0-9]{6}$",
@@ -2944,11 +2963,11 @@
 						"type": "string"
 					},
 					"email": {
-						"description": "Confirmed sign-in email address",
+						"description": "Address of the account from now on",
 						"type": "string"
 					},
 					"revoked_sessions": {
-						"description": "Other sessions revoked after the identity change",
+						"description": "How many other sessions ended with the old address",
 						"format": "int64",
 						"type": "integer"
 					}
@@ -2969,12 +2988,12 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "Opaque email verification challenge ID",
+						"description": "Names the mailed code",
 						"minLength": 16,
 						"type": "string"
 					},
 					"code": {
-						"description": "Six-digit verification code",
+						"description": "Six digits from the mail",
 						"maxLength": 6,
 						"minLength": 6,
 						"pattern": "^[0-9]{6}$",
@@ -3013,11 +3032,11 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "TOTP setup challenge ID",
+						"description": "ID of the setup",
 						"type": "string"
 					},
 					"code": {
-						"description": "Six digit authenticator code",
+						"description": "Six digits from the authenticator app",
 						"maxLength": 6,
 						"minLength": 6,
 						"type": "string"
@@ -3037,8 +3056,8 @@
 						"type": "string"
 					},
 					"intent": {
-						"description": "Typed execution intent; certification_test requires an unscoped instance administrator",
-						"enum": ["production", "certification_test"],
+						"description": "Typed execution intent",
+						"enum": ["production"],
 						"type": "string"
 					},
 					"platform": {
@@ -3372,7 +3391,7 @@
 						"type": "string"
 					},
 					"type": {
-						"enum": ["openpost"],
+						"enum": ["postmovo"],
 						"type": "string"
 					}
 				},
@@ -3747,7 +3766,7 @@
 						"type": "string"
 					},
 					"accept_multipart": {
-						"description": "The client can upload parts when the session returns upload.mode multipart",
+						"description": "The client can send a file in parts when the answer asks for it with upload.mode multipart",
 						"type": "boolean"
 					},
 					"alt_text": {
@@ -3755,66 +3774,44 @@
 						"type": "string"
 					},
 					"asset_kind": {
-						"description": "Media library role",
-						"enum": ["library", "brand_asset", "design_preview", "template_preview"],
+						"description": "Role in the media library",
+						"enum": ["library", "brand_asset"],
 						"type": "string"
 					},
 					"client_sha256": {
-						"description": "Optional SHA-256 used to reuse an identical ready asset in this workspace",
+						"description": "SHA-256 of the file. When the workspace has the same file already, nothing needs to be sent",
 						"pattern": "^[a-fA-F0-9]{64}$",
 						"type": "string"
 					},
-					"design_document_id": {
-						"description": "Producing PostMovo Image Editor design ID",
-						"type": "string"
-					},
-					"design_page_id": {
-						"description": "Producing PostMovo Image Editor page ID",
-						"type": "string"
-					},
 					"filename": {
-						"description": "Original filename",
+						"description": "File name with its extension",
 						"type": "string"
 					},
 					"mime_type": {
-						"description": "Declared MIME type",
+						"description": "MIME type the file is said to have",
 						"type": "string"
 					},
 					"parent_media_id": {
-						"description": "Source media ID for a derivative",
+						"description": "Media this file was made from",
 						"type": "string"
 					},
 					"retention_class": {
-						"description": "Keep in the library or manage as temporary post media",
+						"description": "Keep the file in the library, or clear it away after its post",
 						"enum": ["library", "temporary"],
 						"type": "string"
 					},
 					"size": {
-						"description": "Expected upload size in bytes",
+						"description": "Exact file size in bytes",
 						"format": "int64",
 						"type": "integer"
 					},
 					"source": {
-						"description": "Media provenance",
-						"enum": [
-							"upload",
-							"media_copy",
-							"image_optimization",
-							"image_fit",
-							"camera",
-							"image_editor_export",
-							"image_editor_edit",
-							"background_removal",
-							"video_editor_source",
-							"video_editor_export",
-							"meme_generator",
-							"screenshot_template",
-							"image_generation"
-						],
+						"description": "Where the file comes from",
+						"enum": ["upload", "camera", "media_copy"],
 						"type": "string"
 					},
 					"tag_id": {
-						"description": "Optional tag to assign to this upload",
+						"description": "Tag to put on the file",
 						"type": "string"
 					},
 					"workspace_id": {
@@ -3838,20 +3835,20 @@
 						"type": "string"
 					},
 					"complete_url": {
-						"description": "API path to call after the upload succeeds",
+						"description": "API path to call after the file was sent",
 						"type": "string"
 					},
 					"deduped": {
-						"description": "Whether an identical ready workspace asset was reused",
+						"description": "The workspace has this file already: use media_id, nothing is to be sent",
 						"type": "boolean"
 					},
 					"media_id": {
-						"description": "Pending media ID",
+						"description": "ID the media has once the upload is complete",
 						"type": "string"
 					},
 					"upload": {
 						"$ref": "#/components/schemas/DirectMediaUploadTarget",
-						"description": "Streaming upload request details"
+						"description": "The request that sends the file"
 					}
 				},
 				"required": ["media_id", "upload", "complete_url", "deduped"],
@@ -4180,7 +4177,7 @@
 						"type": "string"
 					},
 					"organization_id": {
-						"description": "Organization ID. Omit to use the signed-in owner's active subscribed organization when available, or create a personal organization.",
+						"description": "Organization ID. Omit to use the signed-in owner's own organization when there is one, or create a personal organization.",
 						"type": "string"
 					}
 				},
@@ -4204,9 +4201,14 @@
 						"format": "email",
 						"type": "string"
 					},
+					"label": {
+						"description": "What the workspace calls the person, for example a name and what they do",
+						"maxLength": 60,
+						"type": "string"
+					},
 					"role": {
 						"description": "Workspace role to grant",
-						"enum": ["admin", "editor", "approver", "viewer"],
+						"enum": ["admin", "editor", "contributor", "approver", "viewer"],
 						"type": "string"
 					}
 				},
@@ -4369,6 +4371,7 @@
 						"type": "string"
 					},
 					"items": {
+						"description": "The posts behind the value. Empty with compact",
 						"items": {
 							"$ref": "#/components/schemas/DailyBreakdownItem"
 						},
@@ -4399,9 +4402,6 @@
 					},
 					"connectable": {
 						"type": "boolean"
-					},
-					"contract_digest": {
-						"type": "string"
 					},
 					"discoverable": {
 						"type": "boolean"
@@ -4446,20 +4446,20 @@
 						"type": "string"
 					},
 					"confirm_email": {
-						"description": "Exact account email confirmation",
+						"description": "Address of the account, typed again",
 						"format": "email",
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current account password",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
-				"required": ["current_password", "confirm_email"],
+				"required": ["confirm_email", "current_password"],
 				"type": "object"
 			},
 			"DeleteAccountOutputBody": {
@@ -4490,7 +4490,7 @@
 						"type": "string"
 					},
 					"message": {
-						"description": "Success message",
+						"description": "What was done",
 						"type": "string"
 					}
 				},
@@ -4693,35 +4693,35 @@
 				"additionalProperties": false,
 				"properties": {
 					"expires_at": {
-						"description": "Upload URL expiration time",
+						"description": "Until when the file has to be sent",
 						"type": "string"
 					},
 					"headers": {
 						"additionalProperties": {
 							"type": "string"
 						},
-						"description": "Headers that must be sent with the upload request",
+						"description": "Headers the request must have",
 						"type": "object"
 					},
 					"method": {
-						"description": "HTTP method to use for the upload, or for signing parts in multipart mode",
+						"description": "HTTP method of the request",
 						"type": "string"
 					},
 					"mode": {
-						"description": "single sends the whole file with one request; multipart uploads parts signed through upload.multipart.parts_url",
+						"description": "single: one request sends the whole file. multipart: the file goes in parts, whose addresses upload.multipart.parts_url gives",
 						"enum": ["single", "multipart"],
 						"type": "string"
 					},
 					"multipart": {
 						"$ref": "#/components/schemas/MultipartMediaUploadPlan",
-						"description": "Part layout for multipart mode"
+						"description": "How the file is cut in multipart mode"
 					},
 					"object_key": {
-						"description": "Storage object key reserved for the upload",
+						"description": "Name of the file in the storage",
 						"type": "string"
 					},
 					"url": {
-						"description": "Presigned or authenticated upload target URL, or the part-signing API path in multipart mode",
+						"description": "Address to send the file to, or in multipart mode the API path that gives the addresses of parts",
 						"type": "string"
 					}
 				},
@@ -4739,11 +4739,11 @@
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current password for re-authentication",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
@@ -4912,8 +4912,8 @@
 						"type": "string"
 					},
 					"intent": {
-						"description": "Typed execution intent; certification_test requires an unscoped instance administrator",
-						"enum": ["production", "certification_test"],
+						"description": "Typed execution intent",
+						"enum": ["production"],
 						"type": "string"
 					},
 					"webhook_url": {
@@ -4955,20 +4955,20 @@
 						"type": "string"
 					},
 					"expires_at": {
-						"description": "Challenge expiration time",
+						"description": "How long the code can be typed",
 						"format": "date-time",
 						"type": "string"
 					},
 					"id": {
-						"description": "Email-change challenge ID",
+						"description": "Names the change in the next steps",
 						"type": "string"
 					},
 					"new_email": {
-						"description": "Address awaiting confirmation",
+						"description": "Address the code went to",
 						"type": "string"
 					},
 					"sent_at": {
-						"description": "When the latest code was sent",
+						"description": "When the latest code was handed over",
 						"format": "date-time",
 						"type": "string"
 					}
@@ -5263,13 +5263,13 @@
 					"author_name",
 					"author_handle",
 					"author_avatar_url",
-					"body",
 					"is_ours",
+					"body",
 					"can_reply",
-					"can_hide",
-					"can_delete",
 					"can_like",
 					"can_unlike",
+					"can_hide",
+					"can_delete",
 					"liked",
 					"hidden",
 					"last_seen_at",
@@ -5432,7 +5432,7 @@
 						"type": "string"
 					},
 					"code": {
-						"description": "A stable, machine-readable error code. Clients branch on this value rather than on detail text.",
+						"description": "What went wrong, in a word that stays the same. Programs decide by this code, not by the text in detail.",
 						"examples": ["not_found"],
 						"type": "string"
 					},
@@ -5495,8 +5495,8 @@
 						"type": "string"
 					},
 					"intent": {
-						"description": "Typed execution intent; certification_test requires an unscoped instance administrator",
-						"enum": ["production", "certification_test"],
+						"description": "Typed execution intent",
+						"enum": ["production"],
 						"type": "string"
 					},
 					"server_name": {
@@ -5815,8 +5815,8 @@
 						"type": "string"
 					},
 					"intent": {
-						"description": "Typed execution intent; certification_test requires an unscoped instance administrator",
-						"enum": ["production", "certification_test"],
+						"description": "Typed execution intent",
+						"enum": ["production"],
 						"type": "string"
 					},
 					"password": {
@@ -5968,11 +5968,11 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "Passkey challenge ID",
+						"description": "ID of the passkey request",
 						"type": "string"
 					},
 					"credential": {
-						"description": "WebAuthn assertion response"
+						"description": "Answer of navigator.credentials.get()"
 					}
 				},
 				"required": ["challenge_id", "credential"],
@@ -5989,11 +5989,11 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "Passkey challenge ID",
+						"description": "ID of the passkey request",
 						"type": "string"
 					},
 					"credential": {
-						"description": "WebAuthn assertion response"
+						"description": "Answer of navigator.credentials.get()"
 					}
 				},
 				"required": ["challenge_id", "credential"],
@@ -6012,18 +6012,18 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "Passkey registration challenge ID",
+						"description": "ID of the passkey request",
 						"type": "string"
 					},
 					"credential": {
-						"description": "WebAuthn registration response"
+						"description": "Answer of navigator.credentials.create()"
 					},
 					"name": {
-						"description": "Optional passkey label",
+						"description": "What the person calls the passkey; may be empty",
 						"type": "string"
 					}
 				},
-				"required": ["challenge_id", "name", "credential"],
+				"required": ["challenge_id", "credential", "name"],
 				"type": "object"
 			},
 			"GenerateMediaAltTextInputBody": {
@@ -6037,17 +6037,17 @@
 						"type": "string"
 					},
 					"again": {
-						"description": "Write new text although the image has one; the saved text stays as it is",
+						"description": "Write a new text although there is one. The stored text stays",
 						"type": "boolean"
 					},
 					"locale": {
-						"description": "BCP 47 locale for the generated alt text; defaults to English",
+						"description": "Language of the alt text as a BCP 47 tag; English when left out",
 						"maxLength": 35,
 						"pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
 						"type": "string"
 					},
 					"post_context": {
-						"description": "Optional post text used only to disambiguate details visible in the image",
+						"description": "Text of the post, which only helps to understand what the image shows",
 						"maxLength": 1000,
 						"type": "string"
 					}
@@ -6069,11 +6069,11 @@
 						"type": "string"
 					},
 					"generated": {
-						"description": "Whether this request generated new alternative text",
+						"description": "Whether this request wrote the text",
 						"type": "boolean"
 					},
 					"model": {
-						"description": "Model that generated the alternative text; empty when existing text was returned",
+						"description": "Model that wrote the text; empty when the text was there already",
 						"type": "string"
 					}
 				},
@@ -6196,16 +6196,16 @@
 						"type": "string"
 					},
 					"asset_count": {
-						"description": "Quota-counted media assets",
+						"description": "Number of files that count against the storage limit",
 						"format": "int64",
 						"type": "integer"
 					},
 					"direct_upload_supported": {
-						"description": "Whether this instance supports direct-to-storage or server-streamed upload sessions",
+						"description": "Whether files are uploaded with upload sessions, which is always so",
 						"type": "boolean"
 					},
 					"internal_bytes": {
-						"description": "Hidden preview bytes excluded from quota",
+						"description": "Bytes of hidden previews, which do not count",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -6221,10 +6221,10 @@
 					},
 					"upload_limits": {
 						"$ref": "#/components/schemas/MediaUploadLimits",
-						"description": "Per-kind upload ceilings matching the enforced admission limits"
+						"description": "Largest file the server takes, by kind"
 					},
 					"used_bytes": {
-						"description": "Quota-counted media bytes",
+						"description": "Bytes that count against the storage limit",
 						"format": "int64",
 						"type": "integer"
 					}
@@ -6251,12 +6251,12 @@
 						"type": "string"
 					},
 					"count": {
-						"description": "Number of objects using this media",
+						"description": "Number of publications that use the media",
 						"format": "int64",
 						"type": "integer"
 					},
 					"usage": {
-						"description": "Publications using this media",
+						"description": "Publications that use the media",
 						"items": {
 							"$ref": "#/components/schemas/MediaUsageItem"
 						},
@@ -6264,81 +6264,6 @@
 					}
 				},
 				"required": ["usage", "count"],
-				"type": "object"
-			},
-			"GetWorkspaceSettingsOutputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/GetWorkspaceSettingsOutputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"approver_review_only": {
-						"description": "Whether members with the approver role are limited to posts sent to them for review plus scheduled and published posts",
-						"type": "boolean"
-					},
-					"avatar_url": {
-						"type": "string"
-					},
-					"color": {
-						"type": "string"
-					},
-					"media_cleanup_days": {
-						"default": 14,
-						"deprecated": true,
-						"description": "Deprecated compatibility value. Always 14; temporary-media cleanup cannot be configured.",
-						"enum": [14],
-						"format": "int64",
-						"type": "integer"
-					},
-					"name": {
-						"type": "string"
-					},
-					"random_delay_minutes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"require_client_review": {
-						"description": "Whether every post needs an assigned client's approval of its current version before it can be scheduled or published",
-						"type": "boolean"
-					},
-					"slot_end_hour": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"slot_interval_minutes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"slot_start_hour": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"timezone": {
-						"type": "string"
-					},
-					"week_start": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": [
-					"name",
-					"avatar_url",
-					"color",
-					"timezone",
-					"week_start",
-					"media_cleanup_days",
-					"random_delay_minutes",
-					"slot_start_hour",
-					"slot_end_hour",
-					"slot_interval_minutes",
-					"require_client_review",
-					"approver_review_only"
-				],
 				"type": "object"
 			},
 			"Health-checkResponse": {
@@ -7023,14 +6948,14 @@
 						"type": "string"
 					},
 					"media": {
-						"description": "Media attachments",
+						"description": "One page of media",
 						"items": {
 							"$ref": "#/components/schemas/MediaListItem"
 						},
 						"type": ["array", "null"]
 					},
 					"total": {
-						"description": "Total count matching filter",
+						"description": "Number of media the filters let through",
 						"format": "int64",
 						"type": "integer"
 					}
@@ -7219,12 +7144,12 @@
 						"type": "string"
 					},
 					"email": {
-						"description": "User email address",
+						"description": "Address of the account",
 						"format": "email",
 						"type": "string"
 					},
 					"password": {
-						"description": "User password",
+						"description": "Password of the account",
 						"type": "string"
 					}
 				},
@@ -7452,12 +7377,25 @@
 						"format": "int64",
 						"type": "integer"
 					},
+					"min_duration_seconds": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"min_frame_rate": {
+						"format": "double",
+						"type": "number"
+					},
 					"min_height": {
 						"format": "int64",
 						"type": "integer"
 					},
 					"min_video_aspect_ratio": {
 						"type": "string"
+					},
+					"min_video_short_side": {
+						"description": "Minimum video dimension on its shorter side",
+						"format": "int64",
+						"type": "integer"
 					},
 					"min_width": {
 						"format": "int64",
@@ -7499,11 +7437,11 @@
 						"type": "string"
 					},
 					"asset_kind": {
-						"description": "Media library role",
+						"description": "Role in the media library",
 						"type": "string"
 					},
 					"audio_channels": {
-						"description": "Detected audio channel count",
+						"description": "Detected number of audio channels",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -7512,12 +7450,12 @@
 						"type": "string"
 					},
 					"bit_rate": {
-						"description": "Detected aggregate bitrate in bits per second",
+						"description": "Detected bitrate of the whole file in bits per second",
 						"format": "int64",
 						"type": "integer"
 					},
 					"can_delete": {
-						"description": "Whether media can be deleted",
+						"description": "Whether no publication needs the media any more",
 						"type": "boolean"
 					},
 					"color_space": {
@@ -7533,7 +7471,7 @@
 						"type": "string"
 					},
 					"duration_ms": {
-						"description": "Video duration in milliseconds",
+						"description": "Duration of a video or sound in milliseconds",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -7543,7 +7481,7 @@
 						"type": "number"
 					},
 					"height": {
-						"description": "Image height",
+						"description": "Height in pixels",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -7552,11 +7490,11 @@
 						"type": "string"
 					},
 					"is_favorite": {
-						"description": "Whether media is favorited",
+						"description": "Whether the media is a favorite",
 						"type": "boolean"
 					},
 					"last_used_at": {
-						"description": "Most recent known reference time",
+						"description": "When the media was last used",
 						"type": "string"
 					},
 					"mime_type": {
@@ -7564,11 +7502,11 @@
 						"type": "string"
 					},
 					"original_filename": {
-						"description": "Original filename",
+						"description": "File name",
 						"type": "string"
 					},
 					"parent_media_id": {
-						"description": "Source media for this derivative",
+						"description": "Media this one was made from",
 						"type": "string"
 					},
 					"pixel_format": {
@@ -7589,29 +7527,29 @@
 						"type": "string"
 					},
 					"public_url_checked_at": {
-						"description": "Public URL verification time",
+						"description": "When the public URL was last tried",
 						"type": "string"
 					},
 					"public_url_error": {
-						"description": "Public URL verification error",
+						"description": "Why networks cannot fetch the public URL",
 						"type": "string"
 					},
 					"public_url_status": {
-						"description": "Public URL verification HTTP status",
+						"description": "HTTP status the public URL answered with",
 						"format": "int64",
 						"type": "integer"
 					},
 					"purge_after": {
-						"description": "Time the item becomes eligible for permanent deletion",
+						"description": "When media in Trash may be deleted for good",
 						"type": "string"
 					},
 					"retention_class": {
-						"description": "Whether the asset is kept in the library or managed as temporary post media",
+						"description": "Kept in the library, or cleared away after its post",
 						"enum": ["library", "temporary"],
 						"type": "string"
 					},
 					"rotation": {
-						"description": "Normalized display rotation",
+						"description": "Degrees a player turns the video",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -7621,27 +7559,27 @@
 						"type": "integer"
 					},
 					"source": {
-						"description": "Media provenance",
+						"description": "Where the media came from",
 						"type": "string"
 					},
 					"tags": {
-						"description": "Tag IDs assigned to this media",
+						"description": "IDs of the media's tags",
 						"items": {
 							"type": "string"
 						},
 						"type": ["array", "null"]
 					},
 					"thumbnail_url": {
-						"description": "Thumbnail URL for grid view",
+						"description": "URL of a small preview",
 						"type": "string"
 					},
 					"trash_reason": {
-						"description": "Why the item entered Trash",
+						"description": "Why the media is in Trash",
 						"enum": ["manual", "published", "expired"],
 						"type": "string"
 					},
 					"trashed_at": {
-						"description": "Time the item entered Trash",
+						"description": "When the media was moved to Trash",
 						"type": "string"
 					},
 					"url": {
@@ -7649,7 +7587,7 @@
 						"type": "string"
 					},
 					"usage_count": {
-						"description": "Number of publications using this media",
+						"description": "Number of publications that use this media",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -7662,7 +7600,7 @@
 						"type": "string"
 					},
 					"width": {
-						"description": "Image width",
+						"description": "Width in pixels",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -7836,12 +7774,12 @@
 				"additionalProperties": false,
 				"properties": {
 					"default_bytes": {
-						"description": "Upload ceiling in bytes for assets other than videos",
+						"description": "Largest file that is no video, in bytes",
 						"format": "int64",
 						"type": "integer"
 					},
 					"video_bytes": {
-						"description": "Upload ceiling in bytes for video assets",
+						"description": "Largest video, in bytes",
 						"format": "int64",
 						"type": "integer"
 					}
@@ -7860,7 +7798,7 @@
 						"type": "string"
 					},
 					"alt_text": {
-						"description": "Persisted alt text",
+						"description": "Stored alt text",
 						"type": "string"
 					},
 					"analysis_error": {
@@ -7872,11 +7810,11 @@
 						"type": "string"
 					},
 					"asset_kind": {
-						"description": "Media library role",
+						"description": "Role in the media library",
 						"type": "string"
 					},
 					"deduped": {
-						"description": "Whether an existing media attachment was reused",
+						"description": "Whether the workspace had this file already",
 						"type": "boolean"
 					},
 					"height": {
@@ -7893,11 +7831,11 @@
 						"type": "string"
 					},
 					"original_filename": {
-						"description": "Persisted original filename",
+						"description": "Stored file name",
 						"type": "string"
 					},
 					"parent_media_id": {
-						"description": "Source media ID",
+						"description": "Media this file was made from",
 						"type": "string"
 					},
 					"poster_thumbnail_url": {
@@ -7914,7 +7852,7 @@
 						"type": "string"
 					},
 					"retention_class": {
-						"description": "Media lifecycle class",
+						"description": "Kept in the library, or cleared away after its post",
 						"enum": ["library", "temporary"],
 						"type": "string"
 					},
@@ -7924,7 +7862,7 @@
 						"type": "integer"
 					},
 					"source": {
-						"description": "Media provenance",
+						"description": "Where the file came from",
 						"type": "string"
 					},
 					"url": {
@@ -7958,27 +7896,27 @@
 				"additionalProperties": false,
 				"properties": {
 					"content": {
-						"description": "Publication content (truncated)",
+						"description": "Beginning of the publication's text",
 						"type": "string"
 					},
 					"id": {
-						"description": "Referenced object ID",
+						"description": "ID of what uses the media",
 						"type": "string"
 					},
 					"kind": {
-						"description": "Usage kind: publication",
+						"description": "What uses the media: publication",
 						"type": "string"
 					},
 					"label": {
-						"description": "User-visible usage label",
+						"description": "Name to show for it",
 						"type": "string"
 					},
 					"publication_id": {
-						"description": "Publication ID for publication usages",
+						"description": "Publication ID",
 						"type": "string"
 					},
 					"scheduled_at": {
-						"description": "Scheduled time",
+						"description": "When the publication is planned for",
 						"type": "string"
 					},
 					"status": {
@@ -8217,28 +8155,28 @@
 				"additionalProperties": false,
 				"properties": {
 					"abort_url": {
-						"description": "API path that cancels the upload and releases its storage",
+						"description": "API path that gives up the upload",
 						"type": "string"
 					},
 					"max_parts_per_request": {
-						"description": "Largest number of part numbers one signing request accepts",
+						"description": "Most part numbers one request may name",
 						"format": "int64",
 						"type": "integer"
 					},
 					"part_count": {
-						"description": "Number of parts, numbered from 1",
+						"description": "Number of parts, counted from 1",
 						"format": "int64",
 						"maximum": 10000,
 						"minimum": 1,
 						"type": "integer"
 					},
 					"part_size": {
-						"description": "Size in bytes of every part except the last, which holds the remainder",
+						"description": "Size in bytes of every part but the last, which has the rest",
 						"format": "int64",
 						"type": "integer"
 					},
 					"parts_url": {
-						"description": "API path that signs part upload URLs",
+						"description": "API path that gives the addresses of parts",
 						"type": "string"
 					}
 				},
@@ -8419,12 +8357,6 @@
 					},
 					"label": {
 						"type": "string"
-					},
-					"operation": {
-						"type": "string"
-					},
-					"target_id": {
-						"type": "string"
 					}
 				},
 				"required": ["label"],
@@ -8502,7 +8434,7 @@
 				"additionalProperties": false,
 				"properties": {
 					"active": {
-						"description": "Whether this identity provider can currently be used for sign-in and reauthentication",
+						"description": "Whether the provider lets people in at present",
 						"type": "boolean"
 					},
 					"created_at": {
@@ -8529,7 +8461,7 @@
 						"type": "string"
 					}
 				},
-				"required": ["id", "provider_id", "provider_name", "active", "created_at"],
+				"required": ["id", "provider_id", "provider_name", "created_at", "active"],
 				"type": "object"
 			},
 			"OIDCProviderSummary": {
@@ -8567,27 +8499,6 @@
 					}
 				},
 				"required": ["reauth_grant"],
-				"type": "object"
-			},
-			"OptimizeMediaImageOutputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/OptimizeMediaImageOutputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"media": {
-						"$ref": "#/components/schemas/MediaUploadResult"
-					},
-					"optimized": {
-						"description": "True only when a smaller lossless copy was created or reused",
-						"type": "boolean"
-					}
-				},
-				"required": ["media", "optimized"],
 				"type": "object"
 			},
 			"Option": {
@@ -8773,7 +8684,7 @@
 				"additionalProperties": false,
 				"properties": {
 					"created_at": {
-						"description": "When the passkey was registered",
+						"description": "When it was added",
 						"format": "date-time",
 						"type": "string"
 					},
@@ -8782,12 +8693,12 @@
 						"type": "string"
 					},
 					"last_used_at": {
-						"description": "When the passkey was last used",
+						"description": "When somebody signed in or confirmed with it last",
 						"format": "date-time",
 						"type": "string"
 					},
 					"name": {
-						"description": "User-visible passkey label",
+						"description": "Name the person gave it",
 						"type": "string"
 					}
 				},
@@ -8805,6 +8716,7 @@
 						"type": "string"
 					},
 					"action": {
+						"description": "What the grant is for",
 						"minLength": 1,
 						"type": "string"
 					},
@@ -8923,6 +8835,10 @@
 						"format": "int64",
 						"type": "integer"
 					},
+					"next": {
+						"$ref": "#/components/schemas/PlanNext",
+						"description": "The smaller plan, or the same one paid by the month, that takes over when the paid period ends. Until then nothing changes."
+					},
 					"paid_channels": {
 						"description": "Channels a plan with a price connects; 0 without one",
 						"format": "int64",
@@ -9001,6 +8917,11 @@
 					"renews_at": {
 						"format": "date-time",
 						"type": "string"
+					},
+					"starts_at": {
+						"description": "When the new plan starts, if it waits for the end of the paid period. Absent when it starts at once.",
+						"format": "date-time",
+						"type": "string"
 					}
 				},
 				"required": ["currency", "due_now", "credit", "renewal"],
@@ -9066,9 +8987,14 @@
 						"description": "How many of the channels stay in use. Exactly as many have to be chosen.",
 						"format": "int64",
 						"type": "integer"
+					},
+					"plan": {
+						"description": "The plan with these places: the smaller one that waits for the end of the paid period, while the plan in effect has room for every channel",
+						"enum": ["none", "free", "essentials", "team", "agency"],
+						"type": "string"
 					}
 				},
-				"required": ["places", "channels"],
+				"required": ["plan", "places", "channels"],
 				"type": "object"
 			},
 			"PlanCheckoutConfigOutputBody": {
@@ -9306,6 +9232,27 @@
 					}
 				},
 				"required": ["url"],
+				"type": "object"
+			},
+			"PlanNext": {
+				"additionalProperties": false,
+				"properties": {
+					"at": {
+						"description": "When it starts: the end of the period that is paid",
+						"format": "date-time",
+						"type": "string"
+					},
+					"billing_cycle": {
+						"enum": ["monthly", "yearly"],
+						"type": "string"
+					},
+					"plan": {
+						"description": "essentials is Pro, team is Max, agency is Ultra",
+						"enum": ["essentials", "team", "agency"],
+						"type": "string"
+					}
+				},
+				"required": ["plan", "billing_cycle", "at"],
 				"type": "object"
 			},
 			"PlanOrder": {
@@ -10104,23 +10051,23 @@
 						"type": "string"
 					},
 					"account_id": {
-						"description": "Connected destination in the original image's Workspace",
+						"description": "Connected channel in the workspace of the image",
 						"minLength": 1,
 						"type": "string"
 					},
 					"alt_text": {
-						"description": "Optional alt text for the fitted copy",
+						"description": "Alt text of the copy; the original's when left out",
 						"maxLength": 2000,
 						"type": "string"
 					},
 					"output_profile": {
-						"description": "Explicit destination format from resolve-capabilities",
+						"description": "Format of the post, as resolve-publishing-capabilities names it",
 						"minLength": 1,
 						"type": "string"
 					},
 					"settings": {
 						"additionalProperties": {},
-						"description": "Destination settings used when resolving its limits",
+						"description": "Settings of the post that change what the channel takes",
 						"type": "object"
 					}
 				},
@@ -10141,7 +10088,7 @@
 						"$ref": "#/components/schemas/MediaUploadResult"
 					},
 					"status": {
-						"description": "The derivative is fully processed before returning. Select its media ID explicitly when authoring a post.",
+						"description": "The copy is ready to use. A post has to name its media ID",
 						"enum": ["ready"],
 						"type": "string"
 					}
@@ -10748,8 +10695,8 @@
 						"type": "string"
 					},
 					"execution_intent": {
-						"description": "Typed readiness intent; certification_test requires an unscoped instance administrator",
-						"enum": ["production", "certification_test"],
+						"description": "Typed readiness intent",
+						"enum": ["production"],
 						"type": "string"
 					},
 					"expected_revision": {
@@ -10794,6 +10741,13 @@
 						},
 						"type": "object"
 					},
+					"platforms": {
+						"description": "The networks the post went out on",
+						"items": {
+							"type": "string"
+						},
+						"type": ["array", "null"]
+					},
 					"publication_id": {
 						"type": "string"
 					},
@@ -10802,6 +10756,7 @@
 						"type": "string"
 					},
 					"renditions": {
+						"description": "Its destinations. Empty with compact",
 						"items": {
 							"$ref": "#/components/schemas/ContentOverview"
 						},
@@ -10824,6 +10779,7 @@
 					"measured",
 					"engagement",
 					"engagement_measured",
+					"platforms",
 					"renditions"
 				],
 				"type": "object"
@@ -11285,13 +11241,13 @@
 					"snapshot",
 					"current",
 					"id",
-					"publication_id",
 					"workspace_id",
+					"publication_id",
+					"epoch",
 					"requested_by",
 					"reviewer_id",
-					"epoch",
-					"includes_schedule",
 					"note",
+					"includes_schedule",
 					"created_at"
 				],
 				"type": "object"
@@ -11733,6 +11689,7 @@
 						"type": "string"
 					},
 					"expires_in": {
+						"description": "Seconds the grant can be used",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -11756,11 +11713,11 @@
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current password for re-authentication",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
@@ -11778,11 +11735,11 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "Expiring challenge that activates this code set after acknowledgement",
+						"description": "ID to say with that the codes were saved",
 						"type": "string"
 					},
 					"recovery_codes": {
-						"description": "One-time plaintext recovery codes; these are never returned again",
+						"description": "Codes for a lost phone, each good once. They are never shown again.",
 						"items": {
 							"type": "string"
 						},
@@ -11803,7 +11760,7 @@
 						"type": "string"
 					},
 					"remaining": {
-						"description": "Number of unused active MFA recovery codes",
+						"description": "Recovery codes that were not used yet",
 						"format": "int64",
 						"type": "integer"
 					}
@@ -12057,16 +12014,21 @@
 						"type": "string"
 					},
 					"accepted_legal": {
-						"description": "Whether the user accepted the current terms and privacy policy",
+						"description": "Whether the person accepted the current terms and privacy policy",
 						"type": "boolean"
 					},
 					"email": {
-						"description": "User email address",
+						"description": "Address to sign in with",
 						"format": "email",
 						"type": "string"
 					},
+					"human_check": {
+						"description": "Token of the Turnstile widget, for the action register",
+						"maxLength": 2048,
+						"type": "string"
+					},
 					"invitation_token": {
-						"description": "Pending workspace invitation token for this email; lets the invitee register while public registration is closed",
+						"description": "Token of an open workspace invitation for this address. It lets the person register while registration is closed.",
 						"maxLength": 256,
 						"type": "string"
 					},
@@ -12075,13 +12037,13 @@
 						"description": "What brought the person to the sign-up page. Kept once, for statistics."
 					},
 					"password": {
-						"description": "User password (min 12 characters)",
+						"description": "At least 12 characters",
 						"maxLength": 1024,
 						"minLength": 12,
 						"type": "string"
 					},
 					"username": {
-						"description": "Optional unique public username; PostMovo creates one from the email when omitted",
+						"description": "Unique name others see. Without one PostMovo makes it from the address.",
 						"maxLength": 30,
 						"minLength": 3,
 						"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$",
@@ -12102,7 +12064,7 @@
 						"type": "string"
 					},
 					"removed": {
-						"description": "Whether the profile avatar was removed",
+						"description": "Whether the account is without a picture now",
 						"type": "boolean"
 					}
 				},
@@ -12120,11 +12082,11 @@
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current password for re-authentication",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
@@ -12360,6 +12322,10 @@
 						},
 						"type": ["array", "null"]
 					},
+					"media_from_post": {
+						"description": "Compact lists only: the media equals the publication's and is left out here",
+						"type": "boolean"
+					},
 					"network_deletion": {
 						"$ref": "#/components/schemas/NetworkDeletionResponse",
 						"description": "Published destinations only: whether PostMovo can delete the post from its network, and any deletion"
@@ -12557,6 +12523,10 @@
 						},
 						"type": ["array", "null"]
 					},
+					"media_from_post": {
+						"description": "Compact lists only: the media equals that of the publication segment and is left out here",
+						"type": "boolean"
+					},
 					"media_inherited": {
 						"type": "boolean"
 					},
@@ -12744,8 +12714,13 @@
 						"type": "string"
 					},
 					"email": {
-						"description": "Account email address",
+						"description": "Address of the account",
 						"format": "email",
+						"type": "string"
+					},
+					"human_check": {
+						"description": "Token of the Turnstile widget, for the action password-reset",
+						"maxLength": 2048,
 						"type": "string"
 					}
 				},
@@ -12797,7 +12772,7 @@
 						"type": "string"
 					},
 					"challenge_id": {
-						"description": "Opaque email verification challenge ID",
+						"description": "Names the code that was mailed before",
 						"minLength": 16,
 						"type": "string"
 					}
@@ -12834,13 +12809,13 @@
 						"type": "string"
 					},
 					"new_password": {
-						"description": "New password",
+						"description": "At least 12 characters",
 						"maxLength": 1024,
 						"minLength": 12,
 						"type": "string"
 					},
 					"token": {
-						"description": "Single-use password reset token",
+						"description": "Token from the mailed link, good for one use",
 						"minLength": 32,
 						"type": "string"
 					}
@@ -13210,15 +13185,15 @@
 						},
 						"type": ["array", "null"]
 					},
-					"openpost_queued": {
-						"type": "boolean"
-					},
 					"output_profile": {
 						"type": "string"
 					},
 					"posting_as": {
 						"description": "Provider-reported name of the account this destination posts to",
 						"type": "string"
+					},
+					"postmovo_queued": {
+						"type": "boolean"
 					},
 					"profile": {
 						"type": "string"
@@ -13285,7 +13260,7 @@
 					"media_shapes",
 					"label",
 					"native_scheduling",
-					"openpost_queued",
+					"postmovo_queued",
 					"requires_app_review",
 					"requires_public_media",
 					"media",
@@ -13321,7 +13296,7 @@
 						"type": "string"
 					},
 					"message": {
-						"description": "Success message",
+						"description": "What was done",
 						"type": "string"
 					}
 				},
@@ -13339,7 +13314,7 @@
 						"type": "string"
 					},
 					"analysis_status": {
-						"description": "Current analysis status",
+						"description": "Analysis status now",
 						"type": "string"
 					},
 					"media_id": {
@@ -13347,7 +13322,7 @@
 						"type": "string"
 					},
 					"processing_status": {
-						"description": "Current processing status",
+						"description": "Processing status now",
 						"type": "string"
 					}
 				},
@@ -13637,7 +13612,7 @@
 						"type": "string"
 					},
 					"methods": {
-						"description": "Currently available MFA methods",
+						"description": "What a second step can be done with",
 						"items": {
 							"type": "string"
 						},
@@ -13650,14 +13625,14 @@
 						"type": ["array", "null"]
 					},
 					"totp_enabled": {
-						"description": "Whether authenticator-based 2FA is enabled",
+						"description": "Whether an authenticator app is on",
 						"type": "boolean"
 					},
 					"user": {
 						"$ref": "#/components/schemas/UserProfile"
 					}
 				},
-				"required": ["user", "totp_enabled", "passkeys", "methods"],
+				"required": ["user", "totp_enabled", "methods", "passkeys"],
 				"type": "object"
 			},
 			"SeriesPoint": {
@@ -13828,25 +13803,6 @@
 					}
 				},
 				"required": ["workspace_id", "tag_ids"],
-				"type": "object"
-			},
-			"SetWorkspaceExternalIDInputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/SetWorkspaceExternalIDInputBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"external_id": {
-						"description": "Your own ID for this workspace, unique in its organization. Empty removes it.",
-						"maxLength": 200,
-						"type": "string"
-					}
-				},
-				"required": ["external_id"],
 				"type": "object"
 			},
 			"SettingCondition": {
@@ -14128,11 +14084,11 @@
 						"type": "string"
 					},
 					"current_password": {
-						"description": "Current password for re-authentication",
+						"description": "Password of the account. It is not looked at when a grant is sent.",
 						"type": "string"
 					},
 					"reauth_grant": {
-						"description": "One-time action-bound reauthentication grant",
+						"description": "Grant of a confirmation made for exactly this, good for one use",
 						"type": "string"
 					}
 				},
@@ -14266,7 +14222,7 @@
 						"type": "string"
 					},
 					"part_numbers": {
-						"description": "Part numbers to sign, from 1 to part_count",
+						"description": "Different numbers from 1 to part_count",
 						"items": {
 							"format": "int32",
 							"type": "integer"
@@ -14294,7 +14250,7 @@
 						"type": "string"
 					},
 					"parts": {
-						"description": "Signed part upload requests",
+						"description": "One request for each part",
 						"items": {
 							"$ref": "#/components/schemas/SignedMediaUploadPart"
 						},
@@ -14334,18 +14290,18 @@
 				"additionalProperties": false,
 				"properties": {
 					"expires_at": {
-						"description": "Part URL expiration time",
+						"description": "Until when the address works",
 						"type": "string"
 					},
 					"headers": {
 						"additionalProperties": {
 							"type": "string"
 						},
-						"description": "Headers that must be sent with the part upload",
+						"description": "Headers the request must have",
 						"type": "object"
 					},
 					"method": {
-						"description": "HTTP method for the part upload",
+						"description": "HTTP method of the request",
 						"type": "string"
 					},
 					"part_number": {
@@ -14354,12 +14310,12 @@
 						"type": "integer"
 					},
 					"size": {
-						"description": "Exact part size in bytes",
+						"description": "Exact size of the part in bytes",
 						"format": "int64",
 						"type": "integer"
 					},
 					"url": {
-						"description": "Presigned part upload URL",
+						"description": "Address to send the part to",
 						"type": "string"
 					}
 				},
@@ -15433,6 +15389,13 @@
 			"TrendSeries": {
 				"additionalProperties": false,
 				"properties": {
+					"accounts": {
+						"description": "What the posts of each account gained in the whole range",
+						"items": {
+							"$ref": "#/components/schemas/AccountGain"
+						},
+						"type": ["array", "null"]
+					},
 					"engagement": {
 						"items": {
 							"$ref": "#/components/schemas/DailyBreakdownPoint"
@@ -15458,7 +15421,7 @@
 						"type": ["array", "null"]
 					}
 				},
-				"required": ["visibility", "followers", "engagement", "views"],
+				"required": ["visibility", "followers", "engagement", "views", "accounts"],
 				"type": "object"
 			},
 			"UpdateAccountInputBody": {
@@ -15523,7 +15486,7 @@
 						"type": "string"
 					},
 					"is_favorite": {
-						"description": "Updated favorite status",
+						"description": "Whether the media is a favorite now",
 						"type": "boolean"
 					}
 				},
@@ -15541,11 +15504,11 @@
 						"type": "string"
 					},
 					"alt_text": {
-						"description": "Alt text for accessibility",
+						"description": "Alt text for accessibility; an empty text removes it",
 						"type": "string"
 					},
 					"original_filename": {
-						"description": "User-visible filename; the file extension cannot be changed",
+						"description": "New file name. The extension stays and can be left out",
 						"maxLength": 255,
 						"type": "string"
 					}
@@ -15563,7 +15526,7 @@
 						"type": "string"
 					},
 					"message": {
-						"description": "Success message",
+						"description": "What was done",
 						"type": "string"
 					}
 				},
@@ -15636,22 +15599,17 @@
 						"type": "string"
 					},
 					"avatar_url": {
-						"description": "Profile avatar URL",
+						"description": "Address of the profile picture",
 						"maxLength": 1000,
 						"type": "string"
 					},
-					"composer_experience": {
-						"description": "Preferred composer experience",
-						"enum": ["specialized", "unified"],
-						"type": "string"
-					},
 					"display_name": {
-						"description": "User display name",
+						"description": "Name the person goes by",
 						"maxLength": 120,
 						"type": "string"
 					},
 					"username": {
-						"description": "Unique public username",
+						"description": "Unique name others can see",
 						"maxLength": 30,
 						"minLength": 3,
 						"type": "string"
@@ -15751,9 +15709,14 @@
 						"readOnly": true,
 						"type": "string"
 					},
+					"label": {
+						"description": "What the workspace calls the person; empty removes it",
+						"maxLength": 60,
+						"type": "string"
+					},
 					"role": {
 						"description": "Replacement workspace role",
-						"enum": ["admin", "editor", "approver", "viewer"],
+						"enum": ["admin", "editor", "contributor", "approver", "viewer"],
 						"type": "string"
 					},
 					"status": {
@@ -15787,12 +15750,6 @@
 						"description": "Workspace accent color as a six-digit hex value",
 						"pattern": "^#[0-9A-Fa-f]{6}$",
 						"type": "string"
-					},
-					"media_cleanup_days": {
-						"deprecated": true,
-						"description": "Deprecated and ignored. Temporary media always becomes eligible after 14 unused days.",
-						"format": "int64",
-						"type": "integer"
 					},
 					"name": {
 						"description": "Workspace name",
@@ -15828,83 +15785,6 @@
 						"type": "integer"
 					}
 				},
-				"type": "object"
-			},
-			"UpdateWorkspaceSettingsOutputBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": [
-							"https://example.com/api/v1/schemas/UpdateWorkspaceSettingsOutputBody.json"
-						],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"approver_review_only": {
-						"description": "Whether members with the approver role are limited to posts sent to them for review plus scheduled and published posts",
-						"type": "boolean"
-					},
-					"avatar_url": {
-						"type": "string"
-					},
-					"color": {
-						"type": "string"
-					},
-					"media_cleanup_days": {
-						"default": 14,
-						"deprecated": true,
-						"description": "Deprecated compatibility value. Always 14; temporary-media cleanup cannot be configured.",
-						"enum": [14],
-						"format": "int64",
-						"type": "integer"
-					},
-					"name": {
-						"type": "string"
-					},
-					"random_delay_minutes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"require_client_review": {
-						"description": "Whether every post needs an assigned client's approval of its current version before it can be scheduled or published",
-						"type": "boolean"
-					},
-					"slot_end_hour": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"slot_interval_minutes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"slot_start_hour": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"timezone": {
-						"type": "string"
-					},
-					"week_start": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": [
-					"name",
-					"avatar_url",
-					"color",
-					"timezone",
-					"week_start",
-					"media_cleanup_days",
-					"random_delay_minutes",
-					"slot_start_hour",
-					"slot_end_hour",
-					"slot_interval_minutes",
-					"require_client_review",
-					"approver_review_only"
-				],
 				"type": "object"
 			},
 			"UpsertRenditionsInputBody": {
@@ -16000,33 +15880,28 @@
 						"type": "string"
 					},
 					"avatar_url": {
-						"description": "Profile avatar URL",
-						"type": "string"
-					},
-					"composer_experience": {
-						"description": "Preferred composer experience",
-						"enum": ["specialized", "unified"],
+						"description": "Address of the profile picture",
 						"type": "string"
 					},
 					"created_at": {
-						"description": "Account creation time",
+						"description": "When the account was made",
 						"format": "date-time",
 						"type": "string"
 					},
 					"display_name": {
-						"description": "User display name",
+						"description": "Name the person goes by",
 						"type": "string"
 					},
 					"email": {
-						"description": "User email address",
+						"description": "Address the person signs in with",
 						"type": "string"
 					},
 					"email_verified": {
-						"description": "Whether the account email address is verified",
+						"description": "Whether the address is confirmed",
 						"type": "boolean"
 					},
 					"has_password": {
-						"description": "Whether this account has a local password credential",
+						"description": "Whether the account has a password",
 						"type": "boolean"
 					},
 					"id": {
@@ -16034,32 +15909,32 @@
 						"type": "string"
 					},
 					"is_admin": {
-						"description": "Whether this user can manage instance-level settings",
+						"description": "Whether the person manages the instance",
 						"type": "boolean"
 					},
 					"legal_acceptance_required": {
-						"description": "Whether the current hosted policy still needs acceptance",
+						"description": "Whether the current terms still wait for a yes",
 						"type": "boolean"
 					},
 					"legal_accepted_at": {
-						"description": "When the current account policy was accepted",
+						"description": "When the person accepted them",
 						"format": "date-time",
 						"type": "string"
 					},
 					"password_usable": {
-						"description": "Whether the local password can currently be used for sign-in and sensitive-action reauthentication",
+						"description": "Whether the person can sign in and confirm actions with it",
 						"type": "boolean"
 					},
 					"privacy_version": {
-						"description": "Privacy version acknowledged by the user",
+						"description": "Version of the privacy policy the person accepted",
 						"type": "string"
 					},
 					"terms_version": {
-						"description": "Terms version accepted by the user",
+						"description": "Version of the terms the person accepted",
 						"type": "string"
 					},
 					"username": {
-						"description": "Unique public username",
+						"description": "Unique name others can see",
 						"type": "string"
 					}
 				},
@@ -16069,7 +15944,6 @@
 					"username",
 					"display_name",
 					"avatar_url",
-					"composer_experience",
 					"is_admin",
 					"legal_acceptance_required",
 					"created_at",
@@ -16083,20 +15957,20 @@
 				"additionalProperties": false,
 				"properties": {
 					"created_at": {
-						"description": "Session creation time",
+						"description": "When the person signed in",
 						"format": "date-time",
 						"type": "string"
 					},
 					"current": {
-						"description": "Whether this is the session used for the request",
+						"description": "Whether this request belongs to the session",
 						"type": "boolean"
 					},
 					"device_name": {
-						"description": "Human-readable browser and device label",
+						"description": "Browser and device in words",
 						"type": "string"
 					},
 					"expires_at": {
-						"description": "Session expiry time",
+						"description": "When it ends by itself",
 						"format": "date-time",
 						"type": "string"
 					},
@@ -16105,28 +15979,28 @@
 						"type": "string"
 					},
 					"ip_address": {
-						"description": "Recorded client IP address",
+						"description": "Address the session was opened from",
 						"type": "string"
 					},
 					"last_used_at": {
-						"description": "Last successful use time",
+						"description": "When the session was used last",
 						"format": "date-time",
 						"type": "string"
 					},
 					"user_agent": {
-						"description": "Recorded user agent",
+						"description": "What the browser calls itself",
 						"type": "string"
 					}
 				},
 				"required": [
 					"id",
-					"user_agent",
 					"device_name",
+					"user_agent",
 					"ip_address",
 					"current",
-					"expires_at",
+					"created_at",
 					"last_used_at",
-					"created_at"
+					"expires_at"
 				],
 				"type": "object"
 			},
@@ -16190,13 +16064,13 @@
 						"type": "string"
 					},
 					"code": {
-						"description": "Single-use MFA recovery code",
+						"description": "Recovery code that was not used yet",
 						"maxLength": 32,
 						"minLength": 16,
 						"type": "string"
 					},
 					"mfa_token": {
-						"description": "Pending MFA challenge token",
+						"description": "Token from the first step",
 						"type": "string"
 					}
 				},
@@ -16214,13 +16088,13 @@
 						"type": "string"
 					},
 					"code": {
-						"description": "Six digit authenticator code",
+						"description": "Six digits from the authenticator app",
 						"maxLength": 6,
 						"minLength": 6,
 						"type": "string"
 					},
 					"mfa_token": {
-						"description": "Pending MFA challenge token",
+						"description": "Token from the first step",
 						"type": "string"
 					}
 				},
@@ -16534,33 +16408,19 @@
 						"readOnly": true,
 						"type": "string"
 					},
-					"address": {
-						"description": "The wallet's address on that network",
-						"maxLength": 128,
+					"code": {
+						"description": "The six digits from the authenticator app or the mail",
+						"pattern": "^[0-9]{6}$",
 						"type": "string"
 					},
-					"amount": {
-						"description": "US cents",
-						"format": "int64",
-						"minimum": 1,
-						"type": "integer"
-					},
-					"coin": {
-						"enum": ["USDT", "USDC"],
-						"type": "string"
-					},
-					"network": {
-						"description": "ID of a network the coin goes out on",
-						"maxLength": 32,
-						"type": "string"
-					},
-					"reauth_grant": {
-						"description": "One-time grant for balance.withdraw",
+					"request_id": {
+						"description": "The withdrawal that was begun",
+						"maxLength": 64,
 						"minLength": 1,
 						"type": "string"
 					}
 				},
-				"required": ["amount", "coin", "network", "address", "reauth_grant"],
+				"required": ["request_id", "code"],
 				"type": "object"
 			},
 			"Withdrawal": {
@@ -16594,7 +16454,7 @@
 						"type": "string"
 					},
 					"fee": {
-						"description": "US cents of it for the network",
+						"description": "US cents of it for sending",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -16648,7 +16508,7 @@
 						"type": "array"
 					},
 					"fee": {
-						"description": "What the network charges, in US cents. It comes off the amount.",
+						"description": "What a withdrawal on it costs, in US cents. It comes off the amount.",
 						"format": "int64",
 						"type": "integer"
 					},
@@ -16661,6 +16521,36 @@
 					}
 				},
 				"required": ["id", "name", "coins", "fee"],
+				"type": "object"
+			},
+			"WithdrawalRequest": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/WithdrawalRequest.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"email": {
+						"description": "Where the mail went",
+						"type": "string"
+					},
+					"expires_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"id": {
+						"type": "string"
+					},
+					"step": {
+						"description": "Where the code comes from: the person's authenticator app, or a mail",
+						"enum": ["authenticator", "email"],
+						"type": "string"
+					}
+				},
+				"required": ["id", "step", "expires_at"],
 				"type": "object"
 			},
 			"WithdrawalTerms": {
@@ -16862,9 +16752,6 @@
 						},
 						"type": ["array", "null"]
 					},
-					"recovery_possible": {
-						"type": "boolean"
-					},
 					"removed": {
 						"items": {
 							"enum": ["access", "content", "connected_assets"],
@@ -16886,38 +16773,7 @@
 						"type": "string"
 					}
 				},
-				"required": [
-					"workspace_id",
-					"workspace_name",
-					"removed",
-					"retained",
-					"recovery_possible",
-					"blockers"
-				],
-				"type": "object"
-			},
-			"WorkspaceExternalIDBody": {
-				"additionalProperties": false,
-				"properties": {
-					"$schema": {
-						"description": "A URL to the JSON Schema for this object.",
-						"examples": ["https://example.com/api/v1/schemas/WorkspaceExternalIDBody.json"],
-						"format": "uri",
-						"readOnly": true,
-						"type": "string"
-					},
-					"external_id": {
-						"description": "Empty when the workspace has none",
-						"type": "string"
-					},
-					"name": {
-						"type": "string"
-					},
-					"workspace_id": {
-						"type": "string"
-					}
-				},
-				"required": ["workspace_id", "name", "external_id"],
+				"required": ["workspace_id", "workspace_name", "removed", "retained", "blockers"],
 				"type": "object"
 			},
 			"WorkspaceGrantInput": {
@@ -17025,6 +16881,10 @@
 					},
 					"invited_by_user_id": {
 						"description": "Inviting user ID",
+						"type": "string"
+					},
+					"label": {
+						"description": "What the workspace will call the person",
 						"type": "string"
 					},
 					"last_sent_at": {
@@ -17199,6 +17059,10 @@
 						"description": "User email",
 						"type": "string"
 					},
+					"label": {
+						"description": "What an admin calls this person in the workspace. Show it instead of the display name; empty when none is set.",
+						"type": "string"
+					},
 					"owner": {
 						"description": "The workspace belongs to this person. They can't leave it.",
 						"type": "boolean"
@@ -17209,7 +17073,7 @@
 					},
 					"role": {
 						"description": "Workspace role",
-						"enum": ["admin", "editor", "approver", "viewer"],
+						"enum": ["admin", "editor", "contributor", "approver", "viewer"],
 						"type": "string"
 					},
 					"status": {
@@ -17230,6 +17094,7 @@
 					"user_id",
 					"email",
 					"display_name",
+					"label",
 					"avatar_url",
 					"role",
 					"status",
@@ -17254,6 +17119,10 @@
 					},
 					"can_edit": {
 						"description": "Whether the current user can change workspace content",
+						"type": "boolean"
+					},
+					"can_write": {
+						"description": "Whether the current user can write posts and add media. With can_write but not can_edit they change only their own posts, and an approver sends them out.",
 						"type": "boolean"
 					},
 					"client_reviews_enabled": {
@@ -17289,7 +17158,7 @@
 					},
 					"role": {
 						"description": "Current user's workspace role",
-						"enum": ["admin", "editor", "approver", "viewer"],
+						"enum": ["admin", "editor", "contributor", "approver", "viewer"],
 						"type": "string"
 					}
 				},
@@ -17304,9 +17173,76 @@
 					"role",
 					"organization_role",
 					"can_edit",
+					"can_write",
 					"can_connect",
 					"can_approve",
 					"review_only_access"
+				],
+				"type": "object"
+			},
+			"WorkspaceSettingsOutputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/WorkspaceSettingsOutputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"approver_review_only": {
+						"description": "Whether members with the approver role are limited to posts sent to them for review plus scheduled and published posts",
+						"type": "boolean"
+					},
+					"avatar_url": {
+						"type": "string"
+					},
+					"color": {
+						"type": "string"
+					},
+					"name": {
+						"type": "string"
+					},
+					"random_delay_minutes": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"require_client_review": {
+						"description": "Whether every post needs an assigned client's approval of its current version before it can be scheduled or published",
+						"type": "boolean"
+					},
+					"slot_end_hour": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"slot_interval_minutes": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"slot_start_hour": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"timezone": {
+						"type": "string"
+					},
+					"week_start": {
+						"format": "int64",
+						"type": "integer"
+					}
+				},
+				"required": [
+					"name",
+					"avatar_url",
+					"color",
+					"timezone",
+					"week_start",
+					"random_delay_minutes",
+					"slot_start_hour",
+					"slot_end_hour",
+					"slot_interval_minutes",
+					"require_client_review",
+					"approver_review_only"
 				],
 				"type": "object"
 			},
@@ -17391,7 +17327,7 @@
 			},
 			"sessionCookie": {
 				"in": "cookie",
-				"name": "openpost_session",
+				"name": "postmovo_session",
 				"type": "apiKey"
 			}
 		}
@@ -17403,10 +17339,6 @@
 			"url": "https://postmovo.com/contact"
 		},
 		"description": "PostMovo HTTP API for workspace-scoped social publishing. Use it to inspect accounts and provider readiness, manage media and publications, schedule work, and read publishing results. Every operation still follows token scopes, workspace roles, plan limits, provider capabilities, and destination validation.",
-		"license": {
-			"identifier": "AGPL-3.0-only",
-			"name": "AGPL-3.0-only"
-		},
 		"termsOfService": "https://postmovo.com/terms",
 		"title": "PostMovo API",
 		"version": "1.0.0"
@@ -17455,22 +17387,7 @@
 					}
 				},
 				"summary": "List connected social accounts for a workspace",
-				"tags": ["Accounts"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Accounts"]
 			}
 		},
 		"/accounts/bluesky/login": {
@@ -18066,14 +17983,7 @@
 					}
 				},
 				"summary": "List configured account providers",
-				"tags": ["Accounts"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Accounts"]
 			}
 		},
 		"/accounts/selections/{connection_id}": {
@@ -18860,28 +18770,7 @@
 					}
 				},
 				"summary": "List account-specific publishing options",
-				"tags": ["Accounts"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "account_username",
-							"operation_id": "list-accounts",
-							"parameter": "account_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Accounts"]
 			}
 		},
 		"/accounts/{account_id}/discord/events": {
@@ -19832,28 +19721,7 @@
 					}
 				},
 				"summary": "Find native mention targets for one destination",
-				"tags": ["Accounts"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "account_username",
-							"operation_id": "list-accounts",
-							"parameter": "account_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Accounts"]
 			}
 		},
 		"/accounts/{account_id}/publishing-options/{source}": {
@@ -20020,14 +19888,7 @@
 					}
 				},
 				"summary": "Search one account-specific publishing option collection",
-				"tags": ["Accounts"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Accounts"]
 			},
 			"post": {
 				"description": "Adds a Pinterest board, or a section of one, to the connected account at once, and returns the value to put in a post's settings. Read the collection again before you repeat a request that got no answer.",
@@ -20431,18 +20292,6 @@
 							"description": "Mastodon instance URL to dynamically register",
 							"type": "string"
 						}
-					},
-					{
-						"description": "Typed execution intent; certification_test requires an unscoped instance administrator",
-						"explode": false,
-						"in": "query",
-						"name": "intent",
-						"schema": {
-							"default": "production",
-							"description": "Typed execution intent; certification_test requires an unscoped instance administrator",
-							"enum": ["production", "certification_test"],
-							"type": "string"
-						}
 					}
 				],
 				"responses": {
@@ -20513,6 +20362,7 @@
 		},
 		"/analytics": {
 			"get": {
+				"description": "Returns what posts and channels reached in a period: sums, curves per day, channels and posts by page. It reads what PostMovo already collected and never calls a network. A number that a network does not give is missing and not 0.",
 				"operationId": "get-analytics-overview",
 				"parameters": [
 					{
@@ -20641,6 +20491,16 @@
 							"description": "Also list each day of the period before the range, all channels together",
 							"type": "boolean"
 						}
+					},
+					{
+						"description": "Leave out the posts behind each day and the destinations of each post. Their sums stay, and the answer is much smaller",
+						"explode": false,
+						"in": "query",
+						"name": "compact",
+						"schema": {
+							"description": "Leave out the posts behind each day and the destinations of each post. Their sums stay, and the answer is much smaller",
+							"type": "boolean"
+						}
 					}
 				],
 				"responses": {
@@ -20695,28 +20555,13 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Get stored whole-account content analytics",
-				"tags": ["Analytics"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "Get the numbers of a workspace",
+				"tags": ["Analytics"]
 			}
 		},
 		"/analytics/export": {
 			"get": {
-				"description": "Exports the same stored measurements shown in Analytics. Missing provider metrics stay empty instead of becoming zero.",
+				"description": "Returns the numbers of a period as a file: posts, posts summed up by day, week, month, network or channel, what was gained per day, and channels.",
 				"operationId": "export-analytics",
 				"parameters": [
 					{
@@ -20940,15 +20785,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Export stored analytics as CSV, Excel, or JSON",
-				"tags": ["Analytics"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"summary": "Download the numbers of a workspace",
+				"tags": ["Analytics"]
 			}
 		},
 		"/analytics/inbox": {
@@ -21146,14 +20984,7 @@
 					}
 				},
 				"summary": "Get the stored numbers of one post",
-				"tags": ["Analytics"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Analytics"]
 			}
 		},
 		"/analytics/refresh": {
@@ -21671,16 +21502,16 @@
 		},
 		"/app/bootstrap": {
 			"get": {
-				"description": "Returns an anonymous state when no credential authorized for application bootstrap is present.",
+				"description": "Without a credential for it the answer says that nobody is signed in.",
 				"operationId": "get-app-bootstrap",
 				"parameters": [
 					{
-						"description": "Workspace to select when it is accessible to the current credential",
+						"description": "Workspace to open when this credential can",
 						"explode": false,
 						"in": "query",
 						"name": "preferred_workspace_id",
 						"schema": {
-							"description": "Workspace to select when it is accessible to the current credential",
+							"description": "Workspace to open when this credential can",
 							"type": "string"
 						}
 					}
@@ -21736,7 +21567,7 @@
 						"sessionCookie": []
 					}
 				],
-				"summary": "Get application bootstrap state",
+				"summary": "Open the app",
 				"tags": ["Auth", "Workspaces"]
 			}
 		},
@@ -21811,6 +21642,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -21822,7 +21663,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Permanently delete the current account",
+				"summary": "Delete the account",
 				"tags": ["Auth"]
 			}
 		},
@@ -21861,7 +21702,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Preview the impact and blockers for account deletion",
+				"summary": "Show what would go with the account",
 				"tags": ["Auth"]
 			}
 		},
@@ -21896,6 +21737,16 @@
 							}
 						}
 					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
 					"401": {
 						"content": {
 							"application/problem+json": {
@@ -21916,6 +21767,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -21927,7 +21788,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Export the current user's account data",
+				"summary": "Download the data of the account",
 				"tags": ["Auth"]
 			}
 		},
@@ -21957,7 +21818,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Get public authentication configuration",
+				"summary": "Show what signing in here needs",
 				"tags": ["Auth"]
 			}
 		},
@@ -21986,7 +21847,7 @@
 						"description": "Error"
 					}
 				},
-				"summary": "Get the pending sign-in email change",
+				"summary": "Show the open change of the address",
 				"tags": ["Auth"]
 			},
 			"post": {
@@ -22083,7 +21944,7 @@
 						"description": "Service Unavailable"
 					}
 				},
-				"summary": "Send a verification code to a new sign-in email",
+				"summary": "Begin to change the address",
 				"tags": ["Auth"]
 			}
 		},
@@ -22092,12 +21953,12 @@
 				"operationId": "cancel-email-change",
 				"parameters": [
 					{
-						"description": "Email-change challenge ID",
+						"description": "ID of the open change",
 						"in": "path",
 						"name": "id",
 						"required": true,
 						"schema": {
-							"description": "Email-change challenge ID",
+							"description": "ID of the open change",
 							"type": "string"
 						}
 					}
@@ -22144,7 +22005,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Cancel a pending sign-in email change",
+				"summary": "Keep the old address",
 				"tags": ["Auth"]
 			}
 		},
@@ -22153,12 +22014,12 @@
 				"operationId": "confirm-email-change",
 				"parameters": [
 					{
-						"description": "Email-change challenge ID",
+						"description": "ID of the open change",
 						"in": "path",
 						"name": "id",
 						"required": true,
 						"schema": {
-							"description": "Email-change challenge ID",
+							"description": "ID of the open change",
 							"type": "string"
 						}
 					}
@@ -22255,7 +22116,7 @@
 						"description": "Service Unavailable"
 					}
 				},
-				"summary": "Confirm and apply a sign-in email change",
+				"summary": "Confirm the new address",
 				"tags": ["Auth"]
 			}
 		},
@@ -22264,12 +22125,12 @@
 				"operationId": "resend-email-change",
 				"parameters": [
 					{
-						"description": "Email-change challenge ID",
+						"description": "ID of the open change",
 						"in": "path",
 						"name": "id",
 						"required": true,
 						"schema": {
-							"description": "Email-change challenge ID",
+							"description": "ID of the open change",
 							"type": "string"
 						}
 					}
@@ -22346,7 +22207,7 @@
 						"description": "Service Unavailable"
 					}
 				},
-				"summary": "Send a new email-change verification code",
+				"summary": "Mail another code for the new address",
 				"tags": ["Auth"]
 			}
 		},
@@ -22443,7 +22304,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Verify a new account email with a six-digit code",
+				"summary": "Confirm the address of a new account",
 				"tags": ["Auth"]
 			}
 		},
@@ -22530,7 +22391,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Send a replacement email verification code",
+				"summary": "Mail another code",
 				"tags": ["Auth"]
 			}
 		},
@@ -22599,7 +22460,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Accept the current account policy",
+				"summary": "Accept the current terms",
 				"tags": ["Auth"]
 			}
 		},
@@ -22673,10 +22534,20 @@
 							}
 						},
 						"description": "Internal Server Error"
+					},
+					"503": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Service Unavailable"
 					}
 				},
 				"security": [],
-				"summary": "Login with email and password",
+				"summary": "Sign in with a password",
 				"tags": ["Auth"]
 			}
 		},
@@ -22756,7 +22627,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Begin MFA login with a passkey",
+				"summary": "Ask for a passkey to finish signing in",
 				"tags": ["Auth"]
 			}
 		},
@@ -22843,7 +22714,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Complete MFA login with a passkey",
+				"summary": "Finish signing in with a passkey",
 				"tags": ["Auth"]
 			}
 		},
@@ -22930,7 +22801,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Complete MFA login with a single-use recovery code",
+				"summary": "Finish signing in with a recovery code",
 				"tags": ["Auth"]
 			}
 		},
@@ -23017,7 +22888,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Complete MFA login with a TOTP code",
+				"summary": "Finish signing in with an authenticator app",
 				"tags": ["Auth"]
 			}
 		},
@@ -23063,7 +22934,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Log out the current web session",
+				"summary": "Sign out here",
 				"tags": ["Auth"]
 			}
 		},
@@ -23092,7 +22963,7 @@
 						"description": "Error"
 					}
 				},
-				"summary": "Get current authenticated user",
+				"summary": "Show the person who is signed in",
 				"tags": ["Auth"]
 			}
 		},
@@ -23124,7 +22995,7 @@
 						"description": "Error"
 					}
 				},
-				"summary": "List OIDC identities linked to the current account",
+				"summary": "List the sign-ins linked with the account",
 				"tags": ["Auth"]
 			}
 		},
@@ -23213,7 +23084,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Unlink an OIDC identity from the current account",
+				"summary": "Unlink a sign-in",
 				"tags": ["Auth"]
 			}
 		},
@@ -23245,7 +23116,7 @@
 						"description": "Error"
 					}
 				},
-				"summary": "List identity providers the current account may explicitly link",
+				"summary": "List the providers an account can be linked with",
 				"tags": ["Auth"]
 			}
 		},
@@ -23278,7 +23149,7 @@
 					}
 				},
 				"security": [],
-				"summary": "List instance identity providers available for login",
+				"summary": "List the providers to sign in with",
 				"tags": ["Auth"]
 			}
 		},
@@ -23350,6 +23221,16 @@
 						},
 						"description": "Unauthorized"
 					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
 					"422": {
 						"content": {
 							"application/problem+json": {
@@ -23371,7 +23252,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Start an explicit OIDC identity link",
+				"summary": "Go to a provider to link it with the account",
 				"tags": ["Auth"]
 			}
 		},
@@ -23443,6 +23324,16 @@
 						},
 						"description": "Unauthorized"
 					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
 					"422": {
 						"content": {
 							"application/problem+json": {
@@ -23464,7 +23355,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Start action-bound OIDC reauthentication",
+				"summary": "Go to a provider to confirm an action",
 				"tags": ["Auth"]
 			}
 		},
@@ -23543,7 +23434,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Change the current account password",
+				"summary": "Change the password",
 				"tags": ["Auth"]
 			}
 		},
@@ -23620,7 +23511,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Reset a password with a single-use token",
+				"summary": "Set a new password with the mailed link",
 				"tags": ["Auth"]
 			}
 		},
@@ -23647,6 +23538,16 @@
 							}
 						},
 						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
 					},
 					"422": {
 						"content": {
@@ -23690,7 +23591,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Request a password reset link",
+				"summary": "Ask for a link to set a new password",
 				"tags": ["Auth"]
 			}
 		},
@@ -23738,6 +23639,16 @@
 						},
 						"description": "Unauthorized"
 					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
 					"422": {
 						"content": {
 							"application/problem+json": {
@@ -23759,7 +23670,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Update current user profile",
+				"summary": "Change the profile",
 				"tags": ["Auth"]
 			}
 		},
@@ -23808,7 +23719,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Remove current user profile avatar",
+				"summary": "Remove the profile picture",
 				"tags": ["Auth"]
 			}
 		},
@@ -23877,7 +23788,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Begin action-bound reauthentication with a passkey",
+				"summary": "Ask for a passkey to confirm an action",
 				"tags": ["Auth"]
 			}
 		},
@@ -23903,7 +23814,14 @@
 								}
 							}
 						},
-						"description": "OK"
+						"description": "OK",
+						"headers": {
+							"Cache-Control": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
 					},
 					"400": {
 						"content": {
@@ -23946,7 +23864,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Complete action-bound reauthentication with a passkey",
+				"summary": "Confirm an action with a passkey",
 				"tags": ["Auth"]
 			}
 		},
@@ -23972,7 +23890,14 @@
 								}
 							}
 						},
-						"description": "OK"
+						"description": "OK",
+						"headers": {
+							"Cache-Control": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
 					},
 					"400": {
 						"content": {
@@ -24004,6 +23929,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -24013,9 +23948,19 @@
 							}
 						},
 						"description": "Internal Server Error"
+					},
+					"503": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Service Unavailable"
 					}
 				},
-				"summary": "Create an action-bound reauthentication grant with a password",
+				"summary": "Confirm an action with the password",
 				"tags": ["Auth"]
 			}
 		},
@@ -24122,7 +24067,7 @@
 					}
 				},
 				"security": [],
-				"summary": "Register a new user",
+				"summary": "Create an account",
 				"tags": ["Auth"]
 			}
 		},
@@ -24151,7 +24096,7 @@
 						"description": "Error"
 					}
 				},
-				"summary": "Get account security settings",
+				"summary": "Show how the account is protected",
 				"tags": ["Auth"]
 			}
 		},
@@ -24230,7 +24175,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Begin passkey registration for the current user",
+				"summary": "Ask a device for a new passkey",
 				"tags": ["Auth"]
 			}
 		},
@@ -24299,7 +24244,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Finish passkey registration for the current user",
+				"summary": "Add the new passkey",
 				"tags": ["Auth"]
 			}
 		},
@@ -24400,7 +24345,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Remove a passkey from the current user",
+				"summary": "Remove a passkey",
 				"tags": ["Auth"]
 			}
 		},
@@ -24486,7 +24431,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Confirm TOTP enrollment with a verification code",
+				"summary": "Check the app and get recovery codes",
 				"tags": ["Auth"]
 			}
 		},
@@ -24565,7 +24510,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Disable TOTP for the current user",
+				"summary": "Turn the authenticator app off",
 				"tags": ["Auth"]
 			}
 		},
@@ -24644,7 +24589,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Enable TOTP after recovery codes are saved",
+				"summary": "Turn the authenticator app on",
 				"tags": ["Auth"]
 			}
 		},
@@ -24723,7 +24668,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Replace old recovery codes after the new set is saved",
+				"summary": "Replace the old recovery codes",
 				"tags": ["Auth"]
 			}
 		},
@@ -24819,7 +24764,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Generate a replacement recovery-code set after reauthentication",
+				"summary": "Make new recovery codes",
 				"tags": ["Auth"]
 			}
 		},
@@ -24908,7 +24853,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Get the unused TOTP recovery-code count after reauthentication",
+				"summary": "Count the recovery codes left",
 				"tags": ["Auth"]
 			}
 		},
@@ -25004,7 +24949,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Start TOTP enrollment for the current user",
+				"summary": "Begin with an authenticator app",
 				"tags": ["Auth"]
 			}
 		},
@@ -25046,7 +24991,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "List active web sessions",
+				"summary": "List where the person is signed in",
 				"tags": ["Auth"]
 			}
 		},
@@ -25117,7 +25062,7 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Revoke an active web session",
+				"summary": "Sign out somewhere",
 				"tags": ["Auth"]
 			}
 		},
@@ -25244,14 +25189,7 @@
 					}
 				},
 				"summary": "Resolve publishing capabilities for connected accounts",
-				"tags": ["Capabilities"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Capabilities"]
 			}
 		},
 		"/cli/auth/approve": {
@@ -25564,6 +25502,16 @@
 							}
 						},
 						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
 					},
 					"422": {
 						"content": {
@@ -26440,28 +26388,7 @@
 					}
 				},
 				"summary": "List stored replies and comments",
-				"tags": ["Engagement"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "account_username",
-							"operation_id": "list-accounts",
-							"parameter": "account_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Engagement"]
 			}
 		},
 		"/engagement/read": {
@@ -26530,14 +26457,7 @@
 					}
 				},
 				"summary": "Mark all matching engagement read across every page",
-				"tags": ["Engagement"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Engagement"]
 			}
 		},
 		"/engagement/refresh": {
@@ -26656,14 +26576,7 @@
 					}
 				},
 				"summary": "Read a stored comment and its known parent chain",
-				"tags": ["Engagement"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Engagement"]
 			}
 		},
 		"/engagement/{item_id}/actions": {
@@ -27830,14 +27743,7 @@
 					}
 				},
 				"summary": "Read the Workspace unread comment count",
-				"tags": ["Engagement"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Engagement"]
 			}
 		},
 		"/insights/share-card": {
@@ -28103,22 +28009,7 @@
 					}
 				},
 				"summary": "List recent background jobs",
-				"tags": ["Jobs"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Jobs"]
 			}
 		},
 		"/jobs/{id}": {
@@ -28189,17 +28080,7 @@
 					}
 				},
 				"summary": "Get a background job",
-				"tags": ["Jobs"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"result": {
-						"id_path": "$.id"
-					},
-					"retry": "transient"
-				}
+				"tags": ["Jobs"]
 			}
 		},
 		"/link-previews": {
@@ -28528,134 +28409,134 @@
 				"operationId": "list-media",
 				"parameters": [
 					{
-						"description": "Filter by workspace ID",
+						"description": "Workspace ID",
 						"explode": false,
 						"in": "query",
 						"name": "workspace_id",
 						"required": true,
 						"schema": {
-							"description": "Filter by workspace ID",
+							"description": "Workspace ID",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Only this media ID within the selected workspace and library filters",
+						"description": "Only this media, when the other filters let it through",
 						"explode": false,
 						"in": "query",
 						"name": "media_id",
 						"schema": {
-							"description": "Only this media ID within the selected workspace and library filters",
+							"description": "Only this media, when the other filters let it through",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Filter: all, used, unused, favorites",
+						"description": "One of all, used, unused, favorites",
 						"explode": false,
 						"in": "query",
 						"name": "filter",
 						"schema": {
-							"description": "Filter: all, used, unused, favorites",
+							"description": "One of all, used, unused, favorites",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Sort: newest, oldest, name, size, recently_used",
+						"description": "One of newest, oldest, name, size, recently_used",
 						"explode": false,
 						"in": "query",
 						"name": "sort",
 						"schema": {
-							"description": "Sort: newest, oldest, name, size, recently_used",
+							"description": "One of newest, oldest, name, size, recently_used",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Search filename, alt text, and tag",
+						"description": "Text to find in file names, alt texts and tags",
 						"explode": false,
 						"in": "query",
 						"name": "search",
 						"schema": {
-							"description": "Search filename, alt text, and tag",
+							"description": "Text to find in file names, alt texts and tags",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Filter by dominant media type",
+						"description": "One of image, video, audio, other",
 						"explode": false,
 						"in": "query",
 						"name": "type",
 						"schema": {
-							"description": "Filter by dominant media type",
+							"description": "One of image, video, audio, other",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Filter by media provenance",
+						"description": "Where the media came from",
 						"explode": false,
 						"in": "query",
 						"name": "source",
 						"schema": {
-							"description": "Filter by media provenance",
+							"description": "Where the media came from",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Filter by asset role; defaults to library",
+						"description": "Role in the media library; library when left out",
 						"explode": false,
 						"in": "query",
 						"name": "asset_kind",
 						"schema": {
-							"description": "Filter by asset role; defaults to library",
+							"description": "Role in the media library; library when left out",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Lifecycle view; defaults to library",
+						"description": "Kept media, media of single posts, or media in Trash; library when left out",
 						"explode": false,
 						"in": "query",
 						"name": "lifecycle",
 						"schema": {
-							"description": "Lifecycle view; defaults to library",
+							"description": "Kept media, media of single posts, or media in Trash; library when left out",
 							"enum": ["library", "temporary", "trash", "all"],
 							"type": "string"
 						}
 					},
 					{
-						"description": "Filter: square, portrait, landscape",
+						"description": "One of square, portrait, landscape",
 						"explode": false,
 						"in": "query",
 						"name": "aspect",
 						"schema": {
-							"description": "Filter: square, portrait, landscape",
+							"description": "One of square, portrait, landscape",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Filter by one tag ID",
+						"description": "Only media with this tag",
 						"explode": false,
 						"in": "query",
 						"name": "tag_id",
 						"schema": {
-							"description": "Filter by one tag ID",
+							"description": "Only media with this tag",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Comma-separated tag IDs; media must have every selected tag",
+						"description": "Tag IDs separated by commas; the media has all of them",
 						"explode": false,
 						"in": "query",
 						"name": "tag_ids",
 						"schema": {
-							"description": "Comma-separated tag IDs; media must have every selected tag",
+							"description": "Tag IDs separated by commas; the media has all of them",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Only media that has no tags",
+						"description": "Only media without tags",
 						"explode": false,
 						"in": "query",
 						"name": "untagged",
 						"schema": {
-							"description": "Only media that has no tags",
+							"description": "Only media without tags",
 							"type": "boolean"
 						}
 					},
@@ -28700,43 +28581,43 @@
 						}
 					},
 					{
-						"description": "Created on or after this YYYY-MM-DD date",
+						"description": "First day of creation as YYYY-MM-DD, in UTC",
 						"explode": false,
 						"in": "query",
 						"name": "date_from",
 						"schema": {
-							"description": "Created on or after this YYYY-MM-DD date",
+							"description": "First day of creation as YYYY-MM-DD, in UTC",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Created on or before this YYYY-MM-DD date",
+						"description": "Last day of creation as YYYY-MM-DD, in UTC",
 						"explode": false,
 						"in": "query",
 						"name": "date_to",
 						"schema": {
-							"description": "Created on or before this YYYY-MM-DD date",
+							"description": "Last day of creation as YYYY-MM-DD, in UTC",
 							"type": "string"
 						}
 					},
 					{
-						"description": "Limit (default 50, max 200)",
+						"description": "Items per page (default 50, max 200)",
 						"explode": false,
 						"in": "query",
 						"name": "limit",
 						"schema": {
-							"description": "Limit (default 50, max 200)",
+							"description": "Items per page (default 50, max 200)",
 							"format": "int64",
 							"type": "integer"
 						}
 					},
 					{
-						"description": "Offset for pagination",
+						"description": "Items to skip",
 						"explode": false,
 						"in": "query",
 						"name": "offset",
 						"schema": {
-							"description": "Offset for pagination",
+							"description": "Items to skip",
 							"format": "int64",
 							"type": "integer"
 						}
@@ -28794,35 +28675,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "List media attachments for a workspace",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"pagination": {
-						"cursor_parameter": "",
-						"has_more_header": "",
-						"limit_parameter": "limit",
-						"next_cursor_header": "",
-						"offset_parameter": "offset",
-						"style": "offset",
-						"total_path": "total"
-					},
-					"result": {
-						"body_path": "media"
-					},
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "List media",
+				"tags": ["Media"]
 			}
 		},
 		"/media/batch-delete": {
@@ -28890,15 +28744,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Move multiple media attachments to Trash",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "destructive",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"summary": "Move several media to Trash",
+				"tags": ["Media"]
 			}
 		},
 		"/media/storage": {
@@ -28969,15 +28816,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Get workspace media storage usage",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"summary": "Get the storage media use",
+				"tags": ["Media"]
 			}
 		},
 		"/media/tags": {
@@ -29092,7 +28932,7 @@
 						"description": "Error"
 					}
 				},
-				"summary": "Delete a media tag without deleting media",
+				"summary": "Delete a media tag and keep its media",
 				"tags": ["Media"]
 			},
 			"patch": {
@@ -29188,7 +29028,7 @@
 						"description": "Error"
 					}
 				},
-				"summary": "Replace a media tag's assignments",
+				"summary": "Set, add or remove the media of a tag",
 				"tags": ["Media"]
 			}
 		},
@@ -29197,11 +29037,11 @@
 				"operationId": "create-media-upload-session",
 				"parameters": [
 					{
-						"description": "Replay key scoped to the caller, Workspace, and operation",
+						"description": "Repeating a request with the same key gives the same answer. Counts per caller, workspace and operation",
 						"in": "header",
 						"name": "Idempotency-Key",
 						"schema": {
-							"description": "Replay key scoped to the caller, Workspace, and operation",
+							"description": "Repeating a request with the same key gives the same answer. Counts per caller, workspace and operation",
 							"maxLength": 200,
 							"type": "string"
 						}
@@ -29269,23 +29109,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Create a streaming media upload session",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "Start a media upload",
+				"tags": ["Media"]
 			}
 		},
 		"/media/upload-session/{id}/abort": {
@@ -29293,12 +29118,12 @@
 				"operationId": "abort-media-upload-session",
 				"parameters": [
 					{
-						"description": "Pending media ID",
+						"description": "Media ID of the upload",
 						"in": "path",
 						"name": "id",
 						"required": true,
 						"schema": {
-							"description": "Pending media ID",
+							"description": "Media ID of the upload",
 							"type": "string"
 						}
 					}
@@ -29368,15 +29193,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Cancel a pending media upload session",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "natural",
-					"retry": "transient"
-				}
+				"summary": "Give up a media upload",
+				"tags": ["Media"]
 			}
 		},
 		"/media/upload-session/{id}/complete": {
@@ -29384,12 +29202,12 @@
 				"operationId": "complete-media-upload-session",
 				"parameters": [
 					{
-						"description": "Pending media ID",
+						"description": "Media ID of the upload",
 						"in": "path",
 						"name": "id",
 						"required": true,
 						"schema": {
-							"description": "Pending media ID",
+							"description": "Media ID of the upload",
 							"type": "string"
 						}
 					}
@@ -29417,7 +29235,7 @@
 						"headers": {
 							"Retry-After": {
 								"schema": {
-									"description": "Seconds to wait before calling complete again, sent with 202",
+									"description": "With 202: seconds to wait before the next call",
 									"type": "string"
 								}
 							}
@@ -29431,10 +29249,10 @@
 								}
 							}
 						},
-						"description": "The server is still verifying a large upload. Call complete again after Retry-After seconds.",
+						"description": "The server is still checking a large file. Call again after the seconds of Retry-After",
 						"headers": {
 							"Retry-After": {
-								"description": "Seconds to wait before calling complete again",
+								"description": "Seconds to wait before the next call",
 								"schema": {
 									"type": "integer"
 								}
@@ -29492,15 +29310,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Complete a streaming media upload session",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "natural",
-					"retry": "transient"
-				}
+				"summary": "Complete a media upload",
+				"tags": ["Media"]
 			}
 		},
 		"/media/upload-session/{id}/parts": {
@@ -29508,12 +29319,12 @@
 				"operationId": "sign-media-upload-session-parts",
 				"parameters": [
 					{
-						"description": "Pending media ID",
+						"description": "Media ID of the upload",
 						"in": "path",
 						"name": "id",
 						"required": true,
 						"schema": {
-							"description": "Pending media ID",
+							"description": "Media ID of the upload",
 							"type": "string"
 						}
 					}
@@ -29600,15 +29411,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Sign part upload URLs for a multipart media upload session",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "natural",
-					"retry": "transient"
-				}
+				"summary": "Get upload addresses for parts of a file",
+				"tags": ["Media"]
 			}
 		},
 		"/media/{id}": {
@@ -29678,15 +29482,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Move a media attachment to Trash when active work does not use it",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "destructive",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"summary": "Move media to Trash",
+				"tags": ["Media"]
 			},
 			"patch": {
 				"operationId": "update-media",
@@ -29764,20 +29561,13 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Update media metadata",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"summary": "Change alt text or file name",
+				"tags": ["Media"]
 			}
 		},
 		"/media/{id}/alt-text/generate": {
 			"post": {
-				"description": "Generates alternative text from the stored small copy of the whole image and optional post text used as untrusted context, then saves it only when the media still has no alternative text.",
+				"description": "Describes a small copy of the whole image. The text is stored only while the image has none, so what a person writes meanwhile stays.",
 				"operationId": "generate-media-alt-text",
 				"parameters": [
 					{
@@ -29893,7 +29683,7 @@
 						"description": "Service Unavailable"
 					}
 				},
-				"summary": "Generate alternative text for an image",
+				"summary": "Write alt text for an image with AI",
 				"tags": ["Media"]
 			}
 		},
@@ -29974,15 +29764,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Retry authoritative analysis for a video",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"summary": "Analyze a video or sound again",
+				"tags": ["Media"]
 			}
 		},
 		"/media/{id}/favorite": {
@@ -30052,103 +29835,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Toggle favorite status of a media attachment",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
-			}
-		},
-		"/media/{id}/optimize-image": {
-			"post": {
-				"operationId": "optimize-media-image",
-				"parameters": [
-					{
-						"description": "Original image ID",
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"description": "Original image ID",
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/OptimizeMediaImageOutputBody"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"413": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Request Entity Too Large"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Create a smaller lossless image copy while retaining the original",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"summary": "Make media a favorite, or undo it",
+				"tags": ["Media"]
 			}
 		},
 		"/media/{id}/prepare-image": {
@@ -30246,15 +29934,8 @@
 						"description": "Service Unavailable"
 					}
 				},
-				"summary": "Create a ready image copy fitted to a connected destination",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"summary": "Make a copy of an image that fits a channel",
+				"tags": ["Media"]
 			}
 		},
 		"/media/{id}/restore": {
@@ -30324,15 +30005,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Restore a media attachment from Trash",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"summary": "Take media out of Trash",
+				"tags": ["Media"]
 			}
 		},
 		"/media/{id}/usage": {
@@ -30402,15 +30076,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Get publications that use a media attachment",
-				"tags": ["Media"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"summary": "List publications that use a media",
+				"tags": ["Media"]
 			}
 		},
 		"/notifications": {
@@ -30504,22 +30171,7 @@
 					}
 				},
 				"summary": "List the current user's stored notifications",
-				"tags": ["Notifications"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Notifications"]
 			}
 		},
 		"/notifications/delete": {
@@ -30651,14 +30303,7 @@
 					}
 				},
 				"summary": "Pause optional notification email temporarily",
-				"tags": ["Notifications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Notifications"]
 			}
 		},
 		"/notifications/mutes/{id}": {
@@ -30730,14 +30375,7 @@
 					}
 				},
 				"summary": "End a notification Mute now",
-				"tags": ["Notifications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Notifications"]
 			}
 		},
 		"/notifications/preferences": {
@@ -30776,14 +30414,7 @@
 					}
 				},
 				"summary": "Get notification delivery preferences",
-				"tags": ["Notifications"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Notifications"]
 			},
 			"put": {
 				"operationId": "update-notification-preferences",
@@ -31694,14 +31325,7 @@
 					}
 				},
 				"summary": "List posting schedules for a workspace",
-				"tags": ["Posting Schedules"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Posting Schedules"]
 			},
 			"post": {
 				"operationId": "create-posting-schedule",
@@ -31768,82 +31392,6 @@
 					}
 				},
 				"summary": "Create a new posting schedule slot",
-				"tags": ["Posting Schedules"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
-			}
-		},
-		"/posting-schedules/batch-delete": {
-			"post": {
-				"operationId": "batch-delete-posting-schedules",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/BatchDeletePostingSchedulesInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/DeletePostingScheduleOutputBody"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Atomically delete a weekly posting time row",
 				"tags": ["Posting Schedules"]
 			}
 		},
@@ -32267,22 +31815,7 @@
 					}
 				},
 				"summary": "Get the next available posting time slot",
-				"tags": ["Posting Schedules"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Posting Schedules"]
 			}
 		},
 		"/posting-schedules/posting-goals": {
@@ -32742,14 +32275,7 @@
 					}
 				},
 				"summary": "Delete a posting schedule slot",
-				"tags": ["Posting Schedules"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "destructive",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Posting Schedules"]
 			},
 			"patch": {
 				"operationId": "update-posting-schedule",
@@ -32816,6 +32342,16 @@
 						},
 						"description": "Not Found"
 					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
 					"422": {
 						"content": {
 							"application/problem+json": {
@@ -32838,14 +32374,7 @@
 					}
 				},
 				"summary": "Update a posting schedule slot",
-				"tags": ["Posting Schedules"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Posting Schedules"]
 			}
 		},
 		"/provider-readiness": {
@@ -32918,22 +32447,7 @@
 					}
 				},
 				"summary": "Check what each channel can publish",
-				"tags": ["Provider Readiness"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Provider Readiness"]
 			}
 		},
 		"/publication-builds/config": {
@@ -33290,6 +32804,26 @@
 						}
 					},
 					{
+						"description": "Optional comma-separated publication IDs, at most 100: reads only these",
+						"explode": false,
+						"in": "query",
+						"name": "ids",
+						"schema": {
+							"description": "Optional comma-separated publication IDs, at most 100: reads only these",
+							"type": "string"
+						}
+					},
+					{
+						"description": "Leave out media of renditions that only repeats: media_from_post says where to find it, and output_media is left out where it equals media. The answer is about half as large",
+						"explode": false,
+						"in": "query",
+						"name": "compact",
+						"schema": {
+							"description": "Leave out media of renditions that only repeats: media_from_post says where to find it, and output_media is left out where it equals media. The answer is about half as large",
+							"type": "boolean"
+						}
+					},
+					{
 						"description": "Opaque cursor for stable newest-first pagination",
 						"explode": false,
 						"in": "query",
@@ -33424,31 +32958,7 @@
 					}
 				},
 				"summary": "List publications",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"pagination": {
-						"cursor_parameter": "cursor",
-						"has_more_header": "X-Has-More",
-						"limit_parameter": "",
-						"next_cursor_header": "X-Next-Cursor",
-						"offset_parameter": "",
-						"style": "cursor",
-						"total_path": ""
-					},
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			},
 			"post": {
 				"operationId": "create-publication",
@@ -33527,22 +33037,7 @@
 					}
 				},
 				"summary": "Create a publication",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/preview-text-card": {
@@ -33648,14 +33143,7 @@
 					}
 				},
 				"summary": "Preview text as publishing images",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}": {
@@ -33828,28 +33316,7 @@
 					}
 				},
 				"summary": "Get a publication",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			},
 			"put": {
 				"operationId": "update-publication",
@@ -33908,28 +33375,7 @@
 					}
 				},
 				"summary": "Update a publication",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/cancel": {
@@ -34040,28 +33486,7 @@
 					}
 				},
 				"summary": "Cancel a scheduled publication",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/channels/{account_id}/approve": {
@@ -34270,37 +33695,7 @@
 					}
 				},
 				"summary": "List publication lifecycle events",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"pagination": {
-						"cursor_parameter": "cursor",
-						"has_more_header": "X-Has-More",
-						"limit_parameter": "",
-						"next_cursor_header": "X-Next-Cursor",
-						"offset_parameter": "",
-						"style": "cursor",
-						"total_path": ""
-					},
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/failure-dismissal": {
@@ -34523,28 +33918,7 @@
 					}
 				},
 				"summary": "Publish a publication now",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "external-action",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/queue": {
@@ -34707,28 +34081,7 @@
 					}
 				},
 				"summary": "Replace or upsert publication renditions",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/renditions/{account_id}": {
@@ -35187,14 +34540,7 @@
 					}
 				},
 				"summary": "Retry one failed publication destination",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "external-action",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/retry-failed": {
@@ -35296,28 +34642,7 @@
 					}
 				},
 				"summary": "Retry every retryable failed publication destination",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "external-action",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/reviews": {
@@ -35605,28 +34930,7 @@
 					}
 				},
 				"summary": "Schedule a publication",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/validate": {
@@ -35667,28 +34971,7 @@
 					}
 				},
 				"summary": "Validate publication renditions",
-				"tags": ["Publications"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "title",
-							"operation_id": "list-publications",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Publications"]
 			}
 		},
 		"/publications/{id}/variants/{variant_id}/reschedule": {
@@ -36050,7 +35333,7 @@
 		},
 		"/referrals/withdrawals": {
 			"post": {
-				"description": "Asks for a payment in USDT or USDC. The amount leaves the balance at once and is sent by hand, by the day in pay_by.",
+				"description": "Confirms a withdrawal that was begun, with its code. The amount leaves the balance at once and is sent by hand, by the day in pay_by.",
 				"operationId": "withdraw-balance",
 				"requestBody": {
 					"content": {
@@ -36133,6 +35416,16 @@
 						},
 						"description": "Unprocessable Entity"
 					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
 					"500": {
 						"content": {
 							"application/problem+json": {
@@ -36145,6 +35438,226 @@
 					}
 				},
 				"summary": "Withdraw from your balance",
+				"tags": ["Referrals"]
+			}
+		},
+		"/referrals/withdrawals/requests": {
+			"post": {
+				"description": "Says how much goes where, in USDT or USDC. Nothing leaves the balance before the code confirms it: the authenticator app's, or one sent by mail to somebody without the app.",
+				"operationId": "begin-withdrawal",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/BeginWithdrawalInputBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/WithdrawalRequest"
+								}
+							}
+						},
+						"description": "Created"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unauthorized"
+					},
+					"402": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Payment Required"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					},
+					"503": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Service Unavailable"
+					}
+				},
+				"summary": "Begin a withdrawal from your balance",
+				"tags": ["Referrals"]
+			}
+		},
+		"/referrals/withdrawals/requests/{id}/resend": {
+			"post": {
+				"operationId": "resend-withdrawal-code",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "id",
+						"required": true,
+						"schema": {
+							"maxLength": 64,
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/WithdrawalRequest"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unauthorized"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					},
+					"503": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Service Unavailable"
+					}
+				},
+				"summary": "Send a new code for a withdrawal",
 				"tags": ["Referrals"]
 			}
 		},
@@ -37483,22 +36996,7 @@
 					}
 				},
 				"summary": "List channel groups",
-				"tags": ["Channel Groups"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Channel Groups"]
 			},
 			"post": {
 				"operationId": "create-social-set",
@@ -37575,14 +37073,7 @@
 					}
 				},
 				"summary": "Create a channel group",
-				"tags": ["Channel Groups"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Channel Groups"]
 			}
 		},
 		"/social-sets/resolve-settings": {
@@ -37753,14 +37244,7 @@
 					}
 				},
 				"summary": "Delete a channel group",
-				"tags": ["Channel Groups"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "destructive",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Channel Groups"]
 			},
 			"get": {
 				"operationId": "get-social-set",
@@ -37829,28 +37313,7 @@
 					}
 				},
 				"summary": "Get a channel group",
-				"tags": ["Channel Groups"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "name",
-							"operation_id": "list-social-sets",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"tags": ["Channel Groups"]
 			},
 			"put": {
 				"operationId": "update-social-set",
@@ -37949,14 +37412,7 @@
 					}
 				},
 				"summary": "Replace a channel group",
-				"tags": ["Channel Groups"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Channel Groups"]
 			}
 		},
 		"/tags": {
@@ -39593,14 +39049,7 @@
 					}
 				},
 				"summary": "List workspaces for the current user",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Workspaces"]
 			},
 			"post": {
 				"operationId": "create-workspace",
@@ -39625,6 +39074,16 @@
 						},
 						"description": "OK"
 					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
 					"402": {
 						"content": {
 							"application/problem+json": {
@@ -39644,6 +39103,16 @@
 							}
 						},
 						"description": "Forbidden"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
 					},
 					"422": {
 						"content": {
@@ -39667,80 +39136,6 @@
 					}
 				},
 				"summary": "Create a new workspace",
-				"tags": ["Workspaces"]
-			}
-		},
-		"/workspaces/by-external-id": {
-			"get": {
-				"operationId": "find-workspace-by-external-id",
-				"parameters": [
-					{
-						"description": "Your own ID for the workspace",
-						"explode": false,
-						"in": "query",
-						"name": "external_id",
-						"required": true,
-						"schema": {
-							"description": "Your own ID for the workspace",
-							"maxLength": 200,
-							"minLength": 1,
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkspaceExternalIDBody"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Find a workspace by your own ID",
 				"tags": ["Workspaces"]
 			}
 		},
@@ -39840,6 +39235,16 @@
 							}
 						},
 						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
 					},
 					"500": {
 						"content": {
@@ -40179,108 +39584,6 @@
 					}
 				},
 				"summary": "Preview permanent Workspace deletion",
-				"tags": ["Workspaces"]
-			}
-		},
-		"/workspaces/{id}/external-id": {
-			"put": {
-				"description": "Stores an ID from your system, such as your customer's ID, so you can find the workspace by it. Needs workspace admin access.",
-				"operationId": "set-workspace-external-id",
-				"parameters": [
-					{
-						"description": "Workspace ID",
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"description": "Workspace ID",
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/SetWorkspaceExternalIDInputBody"
-							}
-						}
-					},
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/WorkspaceExternalIDBody"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Bad Request"
-					},
-					"403": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Forbidden"
-					},
-					"404": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Not Found"
-					},
-					"409": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Conflict"
-					},
-					"422": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Unprocessable Entity"
-					},
-					"500": {
-						"content": {
-							"application/problem+json": {
-								"schema": {
-									"$ref": "#/components/schemas/ErrorModel"
-								}
-							}
-						},
-						"description": "Internal Server Error"
-					}
-				},
-				"summary": "Set your own ID for a workspace",
 				"tags": ["Workspaces"]
 			}
 		},
@@ -41094,7 +40397,7 @@
 		},
 		"/workspaces/{id}/members/{user_id}": {
 			"delete": {
-				"description": "Removes workspace access. The last active administrator cannot be removed.",
+				"description": "Removes workspace access. The owner and the last active administrator cannot be removed.",
 				"operationId": "remove-workspace-member",
 				"parameters": [
 					{
@@ -41184,7 +40487,7 @@
 				"tags": ["Workspaces"]
 			},
 			"patch": {
-				"description": "Temporarily deactivate or reactivate access, or change the member role. The last active administrator cannot be demoted or deactivated.",
+				"description": "Temporarily deactivate or reactivate access, or change the member role. The last active administrator cannot be demoted or deactivated, and the owner always keeps admin access.",
 				"operationId": "update-workspace-member",
 				"parameters": [
 					{
@@ -41734,7 +41037,7 @@
 		},
 		"/workspaces/{id}/plan/change": {
 			"post": {
-				"description": "Moves the subscription at once and charges or credits the rest of the period. A declined payment changes nothing.",
+				"description": "A larger plan, or paying by the year, starts at once and is charged for the rest of the period. A declined payment changes nothing. A smaller plan, or paying by the month again, starts when the paid period ends. In the free trial every change starts at once.",
 				"operationId": "change-plan",
 				"parameters": [
 					{
@@ -41866,7 +41169,7 @@
 		},
 		"/workspaces/{id}/plan/change/preview": {
 			"post": {
-				"description": "What moving the subscription to another plan or billing cycle costs now and at each renewal. In the free trial nothing is due before it ends.",
+				"description": "What moving the subscription to another plan or billing cycle costs now and at each renewal, and when it starts. In the free trial nothing is due before it ends.",
 				"operationId": "preview-plan-change",
 				"parameters": [
 					{
@@ -41998,7 +41301,7 @@
 		},
 		"/workspaces/{id}/plan/channels": {
 			"get": {
-				"description": "On a plan for fewer channels than are connected, some of them are locked. This lists the channels a workspace admin can choose from, and how many stay in use.",
+				"description": "On a plan for fewer channels than are connected, some of them are locked. This lists the channels a workspace admin can choose from, and how many stay in use. When a smaller plan waits for the end of the paid period, they can be chosen before.",
 				"operationId": "list-plan-channels",
 				"parameters": [
 					{
@@ -42692,7 +41995,7 @@
 		},
 		"/workspaces/{id}/plan/keep": {
 			"post": {
-				"description": "Keeps a subscription that is set to end with the paid period.",
+				"description": "Keeps a subscription that is set to end with the paid period, or the plan in effect when a smaller one waits for that day.",
 				"operationId": "keep-plan",
 				"parameters": [
 					{
@@ -43646,7 +42949,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/GetWorkspaceSettingsOutputBody"
+									"$ref": "#/components/schemas/WorkspaceSettingsOutputBody"
 								}
 							}
 						},
@@ -43694,14 +42997,7 @@
 					}
 				},
 				"summary": "Get workspace settings",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Workspaces"]
 			},
 			"patch": {
 				"operationId": "update-workspace-settings",
@@ -43732,7 +43028,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/UpdateWorkspaceSettingsOutputBody"
+									"$ref": "#/components/schemas/WorkspaceSettingsOutputBody"
 								}
 							}
 						},
@@ -43836,7 +43132,7 @@
 						"schema": {
 							"default": "all",
 							"description": "Filter by role",
-							"enum": ["all", "admin", "editor", "approver", "viewer"],
+							"enum": ["all", "admin", "editor", "contributor", "approver", "viewer"],
 							"type": "string"
 						}
 					},
@@ -44022,38 +43318,11 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "List tracked links",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"pagination": {
-						"cursor_parameter": "",
-						"has_more_header": "",
-						"limit_parameter": "limit",
-						"next_cursor_header": "",
-						"offset_parameter": "offset",
-						"style": "offset",
-						"total_path": "total"
-					},
-					"result": {
-						"body_path": "links"
-					},
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "List short links that count clicks",
+				"tags": ["Workspaces"]
 			},
 			"post": {
-				"description": "Creates every link or none. Repeating a request_id with the same links returns the first result.",
+				"description": "Makes all links or none. The same request_id with the same links again returns the links of the first time.",
 				"operationId": "create-tracked-links",
 				"parameters": [
 					{
@@ -44147,26 +43416,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Create tracked links",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "required",
-					"result": {
-						"body_path": "links"
-					},
-					"retry": "idempotent-transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "Make short links that count clicks",
+				"tags": ["Workspaces"]
 			}
 		},
 		"/workspaces/{workspace_id}/links/report": {
@@ -44272,34 +43523,13 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Read tracked clicks for a Workspace, link or post",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "short_url",
-							"operation_id": "list-tracked-links",
-							"parameter": "link_id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "Get the clicks on the short links of a workspace, or of one link or post",
+				"tags": ["Workspaces"]
 			}
 		},
 		"/workspaces/{workspace_id}/links/{id}": {
 			"patch": {
-				"description": "Replaces every editable field. A locked link keeps its destinations, but its details, expiry and status can change.",
+				"description": "Sets every field that can change; one that is left out is emptied. A link of a reviewed or published post keeps its destinations, the rest can still change.",
 				"operationId": "update-tracked-link",
 				"parameters": [
 					{
@@ -44401,29 +43631,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Update a tracked link",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "never",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "short_url",
-							"operation_id": "list-tracked-links",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "Change a short link",
+				"tags": ["Workspaces"]
 			}
 		},
 		"/workspaces/{workspace_id}/links/{id}/qr": {
@@ -44519,29 +43728,8 @@
 						"description": "Internal Server Error"
 					}
 				},
-				"summary": "Get a QR code for a tracked link",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "alpha",
-					"idempotency": "none",
-					"retry": "transient",
-					"selectors": [
-						{
-							"label_path": "name",
-							"operation_id": "list-workspaces",
-							"parameter": "workspace_id",
-							"value_path": "id"
-						},
-						{
-							"label_path": "short_url",
-							"operation_id": "list-tracked-links",
-							"parameter": "id",
-							"value_path": "id"
-						}
-					]
-				}
+				"summary": "Get the QR code of a short link",
+				"tags": ["Workspaces"]
 			}
 		},
 		"/workspaces/{workspace_id}/mentions": {
@@ -44603,14 +43791,7 @@
 					}
 				},
 				"summary": "List reusable Workspace mentions",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "read",
-					"effect": "query",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "transient"
-				}
+				"tags": ["Workspaces"]
 			},
 			"post": {
 				"operationId": "save-saved-mention",
@@ -44707,14 +43888,7 @@
 					}
 				},
 				"summary": "Save a reusable Workspace mention",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "local-mutation",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Workspaces"]
 			}
 		},
 		"/workspaces/{workspace_id}/mentions/{id}": {
@@ -44784,14 +43958,7 @@
 					}
 				},
 				"summary": "Delete a saved mention without changing existing posts",
-				"tags": ["Workspaces"],
-				"x-openpost-automation": {
-					"access": "write",
-					"effect": "destructive",
-					"exposure": "disabled",
-					"idempotency": "none",
-					"retry": "never"
-				}
+				"tags": ["Workspaces"]
 			}
 		}
 	},

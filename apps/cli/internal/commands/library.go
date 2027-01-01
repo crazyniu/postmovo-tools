@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 // workspaceItemPath reads and writes one item that belongs to a workspace.
@@ -18,12 +18,12 @@ func workspaceItemPath(collection, id string) string {
 	return "/" + collection + "/" + url.PathEscape(id)
 }
 
-// newWorkspaceDeleteCmd deletes one item whose address needs the workspace.
-func newWorkspaceDeleteCmd(use, short, noun, collection string, resolve func(*cobra.Command, *api.Client, string, string) (string, error)) *cobra.Command {
+// workspaceDeleteCommand deletes one item whose address needs the workspace.
+func workspaceDeleteCommand(use, short, noun, collection string, resolve func(*cobra.Command, *api.Client, string, string) (string, error)) *cobra.Command {
 	return &cobra.Command{
 		Use: use, Short: short, Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -33,19 +33,14 @@ func newWorkspaceDeleteCmd(use, short, noun, collection string, resolve func(*co
 					return err
 				}
 			}
-			ok, err := confirmMutation(cfg, fmt.Sprintf("Delete %s %s?", noun, args[0]))
-			if err != nil {
+			if err := askYes(cfg, fmt.Sprintf("Delete %s %s?", noun, args[0])); err != nil {
 				return err
-			}
-			if !ok {
-				printerFrom(cfg).Printf("Canceled.")
-				return nil
 			}
 			path := "/api/v1" + workspaceItemPath(collection, id) + "?" + url.Values{"workspace_id": {workspaceID}}.Encode()
-			if err := client.DeleteJSON(cmd.Context(), path, nil); err != nil {
+			if err := client.Remove(cmd.Context(), path, nil); err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(map[string]string{"id": id, "status": "deleted"}, "Deleted %s %s.", noun, args[0])
+			return writerOf(cfg).Done(map[string]string{"id": id, "status": "deleted"}, "Deleted %s %s.", noun, args[0])
 		},
 	}
 }
@@ -61,18 +56,18 @@ type tagList struct {
 	Tags []contentTag `json:"tags"`
 }
 
-func newTagCmd() *cobra.Command {
+func tagCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "tag", Short: "Manage tags and put them on posts"}
-	cmd.AddCommand(newTagListCmd(), newTagSaveCmd(false), newTagSaveCmd(true),
-		newWorkspaceDeleteCmd("delete <tag>", "Delete a tag and take it off every post", "tag", "tags", resolveTag), newTagSetCmd())
+	cmd.AddCommand(tagListCommand(), tagSaveCommand(false), tagSaveCommand(true),
+		workspaceDeleteCommand("delete <tag>", "Delete a tag and take it off every post", "tag", "tags", resolveTag), tagSetCommand())
 	return cmd
 }
 
-func newTagListCmd() *cobra.Command {
+func tagListCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "list", Short: "List tags", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -84,12 +79,12 @@ func newTagListCmd() *cobra.Command {
 			for i, tag := range list.Tags {
 				rows[i] = []string{tag.ID, tag.Name, tag.Color, strconv.Itoa(tag.PostCount)}
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"ID", "NAME", "COLOR", "POSTS"}, rows)
+			return writerOf(cfg).ResultRows(raw, []string{"ID", "NAME", "COLOR", "POSTS"}, rows)
 		},
 	}
 }
 
-func newTagSaveCmd(update bool) *cobra.Command {
+func tagSaveCommand(update bool) *cobra.Command {
 	var name, color string
 	cmd := &cobra.Command{Use: "create <name>", Short: "Create a tag", Args: cobra.ExactArgs(1)}
 	if update {
@@ -97,13 +92,13 @@ func newTagSaveCmd(update bool) *cobra.Command {
 		cmd.Flags().StringVar(&name, "name", "", "new name")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		cfg, client, workspaceID, err := workspaceRuntime(cmd)
+		cfg, client, workspaceID, err := signedInWorkspace(cmd)
 		if err != nil {
 			return err
 		}
 		method, path, tag := http.MethodPost, "/tags", contentTag{Name: args[0], Color: "blue"}
 		if update {
-			if !anyChanged(cmd, "name", "color") {
+			if !someFlagSet(cmd, "name", "color") {
 				return fmt.Errorf("pass --name or --color")
 			}
 			current, err := findTag(cmd, client, workspaceID, args[0])
@@ -122,19 +117,19 @@ func newTagSaveCmd(update bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return printerFrom(cfg).ResultTable(raw, []string{"ID", "NAME", "COLOR"}, [][]string{{saved.ID, saved.Name, saved.Color}})
+		return writerOf(cfg).ResultRows(raw, []string{"ID", "NAME", "COLOR"}, [][]string{{saved.ID, saved.Name, saved.Color}})
 	}
 	cmd.Flags().StringVar(&color, "color", "", "blue, green, pink, amber, violet, teal, red or gray")
 	return cmd
 }
 
-func newTagSetCmd() *cobra.Command {
+func tagSetCommand() *cobra.Command {
 	var postID string
 	cmd := &cobra.Command{
 		Use: "set [tag...]", Short: "Set every tag a post carries",
 		Long: "Set every tag a post carries, by name or ID. Tags you leave out come off. Without any tag, all of them come off.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -145,7 +140,7 @@ func newTagSetCmd() *cobra.Command {
 			if err := setPostTags(cmd, client, workspaceID, postID, tagIDs); err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(map[string]any{"id": postID, "tag_ids": tagIDs}, "%s carries %d tag(s) now.", postID, len(tagIDs))
+			return writerOf(cfg).Done(map[string]any{"id": postID, "tag_ids": tagIDs}, "%s carries %d tag(s) now.", postID, len(tagIDs))
 		},
 	}
 	cmd.Flags().StringVar(&postID, "post-id", "", "post to tag")
@@ -224,18 +219,18 @@ type templateList struct {
 	Templates []postTemplate `json:"templates"`
 }
 
-func newTemplateCmd() *cobra.Command {
+func templateCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "template", Short: "Manage saved post templates"}
-	cmd.AddCommand(newTemplateListCmd(), newTemplateViewCmd(), newTemplateSaveCmd(false), newTemplateSaveCmd(true),
-		newWorkspaceDeleteCmd("delete <template-id>", "Delete a template; posts made from it stay", "template", "post-templates", nil))
+	cmd.AddCommand(templateListCommand(), templateViewCommand(), templateSaveCommand(false), templateSaveCommand(true),
+		workspaceDeleteCommand("delete <template-id>", "Delete a template; posts made from it stay", "template", "post-templates", nil))
 	return cmd
 }
 
-func newTemplateListCmd() *cobra.Command {
+func templateListCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "list", Short: "List templates", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -245,9 +240,9 @@ func newTemplateListCmd() *cobra.Command {
 			}
 			rows := make([][]string, len(list.Templates))
 			for i, template := range list.Templates {
-				rows[i] = []string{template.ID, template.Title, preview(template.Body, 60)}
+				rows[i] = []string{template.ID, template.Title, shortText(template.Body, 60)}
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"ID", "TITLE", "TEXT"}, rows)
+			return writerOf(cfg).ResultRows(raw, []string{"ID", "TITLE", "TEXT"}, rows)
 		},
 	}
 }
@@ -265,11 +260,11 @@ func findTemplate(cmd *cobra.Command, client *api.Client, workspaceID, id string
 	return nil, fmt.Errorf("template %s not found", id)
 }
 
-func newTemplateViewCmd() *cobra.Command {
+func templateViewCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "view <template-id>", Short: "Print a template's text", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -277,26 +272,26 @@ func newTemplateViewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(template, "%s", template.Body)
+			return writerOf(cfg).Done(template, "%s", template.Body)
 		},
 	}
 }
 
-func newTemplateSaveCmd(update bool) *cobra.Command {
+func templateSaveCommand(update bool) *cobra.Command {
 	var title, content, file string
 	cmd := &cobra.Command{Use: "create", Short: "Save a template", Args: cobra.NoArgs}
 	if update {
 		cmd.Use, cmd.Short, cmd.Args = "update <template-id>", "Change a template", cobra.ExactArgs(1)
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if update && !anyChanged(cmd, "title", "content", "file") {
+		if update && !someFlagSet(cmd, "title", "content", "file") {
 			return fmt.Errorf("pass --title, --content or --file")
 		}
-		body, err := contentFromFlags(content, file)
+		body, err := textOfFlags(cmd, content, file)
 		if err != nil {
 			return err
 		}
-		cfg, client, workspaceID, err := workspaceRuntime(cmd)
+		cfg, client, workspaceID, err := signedInWorkspace(cmd)
 		if err != nil {
 			return err
 		}
@@ -311,7 +306,7 @@ func newTemplateSaveCmd(update bool) *cobra.Command {
 		if cmd.Flags().Changed("title") {
 			template.Title = title
 		}
-		if anyChanged(cmd, "content", "file") {
+		if someFlagSet(cmd, "content", "file") {
 			template.Body = body
 		}
 		if strings.TrimSpace(template.Title) == "" || strings.TrimSpace(template.Body) == "" {
@@ -321,7 +316,7 @@ func newTemplateSaveCmd(update bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return printerFrom(cfg).Resultf(raw, "%s\t%s", saved.ID, saved.Title)
+		return writerOf(cfg).Done(raw, "%s\t%s", saved.ID, saved.Title)
 	}
 	cmd.Flags().StringVar(&title, "title", "", "template name")
 	cmd.Flags().StringVar(&content, "content", "", "template text")

@@ -2,92 +2,26 @@ package commands
 
 import (
 	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/zalando/go-keyring"
 )
 
-func TestAuthTokenListShowsNeverForTokensWithoutExpiry(t *testing.T) {
-	listed := false
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/api-tokens" {
-			http.NotFound(w, r)
-			return
-		}
-		listed = true
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[
-			{"id":"tok-open","name":"Home server","token_prefix":"aaaa1111","scope":"api:read","created_at":"2026-11-01T00:00:00Z","status":"active"},
-			{"id":"tok-dated","name":"CI","token_prefix":"bbbb2222","scope":"api:write","expires_at":"2027-02-01T00:00:00Z","created_at":"2026-11-01T00:00:00Z","status":"active"}
-		]`))
-	}))
-	defer srv.Close()
-
-	out, err := executeRootCaptureStdout(t, "--instance", srv.URL, "--token", "op_cli_test", "auth", "token", "list")
-	if err != nil {
-		t.Fatalf("auth token list returned error: %v", err)
-	}
-	if !listed {
-		t.Fatal("auth token list did not request /api/v1/api-tokens")
-	}
-	rows := map[string]string{}
-	for line := range strings.SplitSeq(out, "\n") {
-		if fields := strings.Fields(line); len(fields) > 0 {
-			rows[fields[0]] = line
-		}
-	}
-	if !strings.Contains(rows["tok-open"], "never") {
-		t.Fatalf("token without expiry row = %q, want it to show never\noutput:\n%s", rows["tok-open"], out)
-	}
-	if !strings.Contains(rows["tok-dated"], "2027-02-01T00:00:00Z") || strings.Contains(rows["tok-dated"], "never") {
-		t.Fatalf("dated token row = %q, want its expiry date\noutput:\n%s", rows["tok-dated"], out)
-	}
-}
-
-// signInServer answers with the workspaces to the key "op_right" and refuses every other one.
-func signInServer(t *testing.T, workspaces string) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path != "/api/v1/workspaces" || r.Header.Get("Authorization") != "Bearer op_right" {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"detail":"invalid or expired token"}`))
-			return
-		}
-		_, _ = w.Write([]byte(workspaces))
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-func pipeToStdin(t *testing.T, text string) {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "stdin")
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	in, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := os.Stdin
-	os.Stdin = in
-	t.Cleanup(func() { os.Stdin = before; _ = in.Close() })
-}
-
-const oneWorkspace = `[{"id":"ws-1","name":"My workspace"}]`
-
-// The text Windows PowerShell pipes to a program can start with a byte order mark and ends with CRLF.
 func TestSignInTakesAKeyPipedByWindowsPowerShell(t *testing.T) {
 	srv := signInServer(t, oneWorkspace)
 	pipeToStdin(t, "\ufeffop_right\r\n")
-	out, err := executeRootCaptureStdout(t, "--instance", srv.URL, "auth", "login", "--with-token")
+	out, err := runForOutput(t, "--instance", srv.URL, "auth", "login", "--with-token")
 	if err != nil {
 		t.Fatalf("sign-in failed: %v", err)
 	}
@@ -102,7 +36,7 @@ func TestSignInTakesAKeyPipedByWindowsPowerShell(t *testing.T) {
 func TestSignInRefusesAKeyTheServerDoesNotKnow(t *testing.T) {
 	srv := signInServer(t, oneWorkspace)
 	pipeToStdin(t, "op_wrong\n")
-	out, err := executeRootCaptureStdout(t, "--instance", srv.URL, "auth", "login", "--with-token")
+	out, err := runForOutput(t, "--instance", srv.URL, "auth", "login", "--with-token")
 	if err == nil || !strings.Contains(err.Error(), "does not accept this key") {
 		t.Fatalf("a wrong key was accepted: %v %s", err, out)
 	}
@@ -115,7 +49,7 @@ func TestSignInRefusesAKeyTheServerDoesNotKnow(t *testing.T) {
 func TestSignInCreatesANamedProfile(t *testing.T) {
 	srv := signInServer(t, `[{"id":"ws-1","name":"One"},{"id":"ws-2","name":"Two"}]`)
 	pipeToStdin(t, "op_right\n")
-	out, err := executeRootCaptureStdout(t, "--instance", srv.URL, "--profile", "postmovo", "auth", "login", "--with-token")
+	out, err := runForOutput(t, "--instance", srv.URL, "--profile", "postmovo", "auth", "login", "--with-token")
 	if err != nil {
 		t.Fatalf("sign-in failed: %v", err)
 	}
@@ -126,7 +60,7 @@ func TestSignInCreatesANamedProfile(t *testing.T) {
 	if err != nil || !strings.Contains(string(config), "[profiles.postmovo]") {
 		t.Fatalf("the profile was not saved: %v %s", err, config)
 	}
-	if _, err := executeRootCaptureStdout(t, "--instance", srv.URL, "--profile", "unknown", "workspace", "list"); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := runForOutput(t, "--instance", srv.URL, "--profile", "unknown", "workspace", "list"); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("a misspelled profile must still be refused: %v", err)
 	}
 }
@@ -142,6 +76,143 @@ func TestTextFromWindowsProgramsIsReadAsUTF8(t *testing.T) {
 	for name, data := range map[string][]byte{"UTF-8": []byte(want), "marked UTF-8": []byte("\ufeff" + want), "UTF-16 LE": little, "UTF-16 BE": big} {
 		if got := string(plainText(data)); got != want {
 			t.Errorf("%s = %q", name, got)
+		}
+	}
+}
+
+// browserServer hands out a key after these answers to the question for it.
+func browserServer(t *testing.T, answers ...string) *httptest.Server {
+	t.Helper()
+	useOwnSettings(t)
+	pollUnit = time.Millisecond
+	t.Cleanup(func() { pollUnit = time.Second })
+	asked := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/cli/auth/start":
+			_, _ = io.WriteString(w, `{"verification_url":"https://app.example.org/device","user_code":"ABCD-1234","device_code":"device-1","interval":1,"expires_in":5000}`)
+		case "/api/v1/cli/auth/poll":
+			answer := answers[min(asked, len(answers)-1)]
+			asked++
+			if status, err := strconv.Atoi(answer); err == nil {
+				w.WriteHeader(status)
+				return
+			}
+			_, _ = io.WriteString(w, answer)
+		case "/api/v1/workspaces":
+			_, _ = io.WriteString(w, oneWorkspace)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestSignInWithTheBrowserSurvivesLostAnswers(t *testing.T) {
+	server := browserServer(t, "502", `{"status":"authorization_pending"}`, "429", `{"status":"approved","token":"op_right","expires_at":"2030-01-01T10:00:00Z"}`)
+	opened := ""
+	openBrowser = func(address string) error { opened = address; return errors.New("no browser here") }
+	t.Cleanup(func() { openBrowser = startBrowser })
+	out, messages, err := executeRoot(t, "--instance", server.URL, "--json", "auth", "login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]string
+	if err := json.Unmarshal([]byte(out), &result); err != nil || result["workspace"] != "My workspace" || result["expires_at"] != "2030-01-01T10:00:00Z" {
+		t.Errorf("standard output is no clean JSON: %v\n%s", err, out)
+	}
+	mustContain(t, messages, "https://app.example.org/device", "ABCD-1234")
+	if opened != "https://app.example.org/device" {
+		t.Errorf("opened %q", opened)
+	}
+}
+
+func TestSignInEndsWhenThePersonRefuses(t *testing.T) {
+	server := browserServer(t, `{"status":"access_denied"}`)
+	openBrowser = func(address string) error { t.Errorf("--device opened %s", address); return nil }
+	t.Cleanup(func() { openBrowser = startBrowser })
+	if _, err := runForOutput(t, "--instance", server.URL, "auth", "login", "--device"); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSignInWithoutAKeyringNamesTheOtherWay(t *testing.T) {
+	server := signInServer(t, oneWorkspace)
+	keyring.MockInitWithError(errors.New("no keyring here"))
+	pipeToStdin(t, "op_right\n")
+	if _, err := runForOutput(t, "--instance", server.URL, "auth", "login", "--with-token"); err == nil || !strings.Contains(err.Error(), "--insecure-storage") {
+		t.Fatalf("err = %v", err)
+	}
+	pipeToStdin(t, "op_right\n")
+	if _, err := runForOutput(t, "--instance", server.URL, "auth", "login", "--with-token", "--insecure-storage"); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, mustRunRoot(t, "auth", "status"), "yes", "credentials.json")
+	if out := mustRunRoot(t, "workspace", "list"); !strings.Contains(out, "My workspace") {
+		t.Errorf("the stored key does not work: %s", out)
+	}
+}
+
+func mustRunRoot(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := runForOutput(t, args...)
+	if err != nil {
+		t.Fatalf("%v: %v", args, err)
+	}
+	return out
+}
+
+// signedIn makes a profile with a key and a workspace.
+func signedIn(t *testing.T, profile string) string {
+	t.Helper()
+	server := signInServer(t, oneWorkspace)
+	pipeToStdin(t, "op_right\n")
+	mustRunRoot(t, "--instance", server.URL, "--profile", profile, "auth", "login", "--with-token")
+	return server.URL
+}
+
+func TestAKeyDoesNotFollowAProfileToAnotherServer(t *testing.T) {
+	address := signedIn(t, "work")
+	if out := mustRunRoot(t, "instance", "add", "work", address+"/"); strings.Contains(out, "auth login") {
+		t.Errorf("the same server signed the profile out: %s", out)
+	}
+	mustContain(t, mustRunRoot(t, "doctor"), "My workspace")
+	mustContain(t, mustRunRoot(t, "instance", "add", "work", "https://other.example"), "postmovo auth login --profile work")
+	if key, _ := keyring.Get("postmovo-cli", "profile:work"); key != "" {
+		t.Errorf("the old key stays: %s", key)
+	}
+	if settings, _ := os.ReadFile(filepath.Join(os.Getenv("POSTMOVO_CONFIG_DIR"), "config.toml")); strings.Contains(string(settings), "ws-1") {
+		t.Errorf("the old workspace stays:\n%s", settings)
+	}
+}
+
+func TestARemovedProfileLeavesNoKey(t *testing.T) {
+	signedIn(t, "work")
+	mustRunRoot(t, "instance", "remove", "work")
+	if key, _ := keyring.Get("postmovo-cli", "profile:work"); key != "" {
+		t.Errorf("the key stays: %s", key)
+	}
+	var list struct {
+		CurrentProfile string
+		Profiles       map[string]any
+	}
+	if err := json.Unmarshal([]byte(mustRunRoot(t, "--json", "instance", "list")), &list); err != nil || list.CurrentProfile != "" || len(list.Profiles) != 0 {
+		t.Errorf("profiles = %+v, %v", list, err)
+	}
+}
+
+func TestTwoWorkspacesWithOneNameAreNotGuessed(t *testing.T) {
+	server := signInServer(t, `[{"id":"ws-1","name":"Studio"},{"id":"ws-2","name":"Studio"},{"id":"ws-3","name":"studio 2"}]`)
+	use := func(name string) (string, error) {
+		return runForOutput(t, "--instance", server.URL, "--token", "op_right", "workspace", "use", name)
+	}
+	if _, err := use("Studio"); err == nil || !strings.Contains(err.Error(), "ws-1, ws-2") {
+		t.Errorf("err = %v", err)
+	}
+	for _, name := range []string{"ws-2", "Studio 2"} {
+		if _, err := use(name); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

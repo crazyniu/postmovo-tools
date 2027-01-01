@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 type recordedRequest struct {
@@ -29,6 +29,7 @@ type commandServer struct {
 	status map[string]int
 	writes []recordedRequest
 	reads  []recordedRequest
+	before func(route string) // may change what comes next
 }
 
 func newCommandServer(t *testing.T, routes map[string]string) *commandServer {
@@ -52,6 +53,9 @@ func newCommandServer(t *testing.T, routes map[string]string) *commandServer {
 			_ = json.Unmarshal(data, &request.body)
 			server.writes = append(server.writes, request)
 		}
+		if server.before != nil {
+			server.before(route)
+		}
 		answer, known := server.routes[route]
 		if !known {
 			t.Errorf("unexpected request %s", route)
@@ -70,7 +74,7 @@ func newCommandServer(t *testing.T, routes map[string]string) *commandServer {
 
 func (s *commandServer) run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	return executeRootCaptureStdout(t, append([]string{"--instance", s.URL, "--token", "op_cli_test", "--workspace", "Production"}, args...)...)
+	return runForOutput(t, append([]string{"--instance", s.URL, "--token", "op_cli_test", "--workspace", "Production"}, args...)...)
 }
 
 func mustContain(t *testing.T, output string, wants ...string) {
@@ -283,7 +287,7 @@ func TestImportChecksEveryRowAndRepeatsSafely(t *testing.T) {
 		"POST /publications/post-1/queue":    `{"destinations":[]}`,
 		"GET /publications/post-1":           `{"id":"post-1","revision":2,"status":"draft"}`,
 		"PUT /tags/publications/post-1":      `{}`,
-		"GET /media":                         `[]`,
+		"GET /media":                         `{"media":[],"total":0}`,
 	})
 	file := func(lines ...string) string {
 		path := filepath.Join(t.TempDir(), "posts.csv")
@@ -414,7 +418,7 @@ func TestImportPreservesBlankAltTextSlots(t *testing.T) {
 	if len(rows) != 1 || len(rows[0].AltText) != 2 || rows[0].AltText[0] != "" || rows[0].AltText[1] != "Second photo" {
 		t.Fatalf("alt text slots = %+v", rows)
 	}
-	inputs := resolveMediaInputs(rows[0].Media, rows[0].AltText)
+	inputs := mediaOfFlags(rows[0].Media, rows[0].AltText)
 	if len(inputs) != 2 || inputs[0].alt != "" || inputs[1].alt != "Second photo" {
 		t.Fatalf("file alt text = %+v", inputs)
 	}

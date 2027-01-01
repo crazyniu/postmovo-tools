@@ -21,13 +21,13 @@ The command-line tool, the TypeScript SDK and the n8n community node of [PostMov
 
 ## Where things are
 
-| Area                | Start at                                                         |
-| ------------------- | ---------------------------------------------------------------- |
-| Command-line tool   | `apps/cli` (Go), its npm wrapper in `packages/cli`               |
-| SDK                 | `packages/sdk`                                                   |
-| n8n node            | `packages/n8n-nodes-openpost`                                    |
-| Contract of the API | `apps/web/openapi.json`; the node's fields are generated from it |
-| Releases            | `.github/workflows/release-packages.yml`                         |
+| Area                | Start at                                                       |
+| ------------------- | -------------------------------------------------------------- |
+| Command-line tool   | `apps/cli` (Go), its npm wrapper in `packages/cli`             |
+| SDK                 | `packages/sdk`                                                 |
+| n8n node            | `packages/n8n-nodes-postmovo`                                  |
+| Contract of the API | `apps/web/openapi.json`; the SDK's types are generated from it |
+| Releases            | `.github/workflows/release-packages.yml`                       |
 
 ## Releases
 

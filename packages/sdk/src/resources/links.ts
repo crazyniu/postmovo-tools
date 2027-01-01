@@ -1,90 +1,53 @@
-import type { HttpClient } from "../client.js";
 import type {
   TrackedLink,
   TrackedLinkInput,
   TrackedLinkLibrary,
   TrackedLinkReport,
   TrackedLinkUpdate,
-} from "../types.js";
+} from "../api.generated.js";
+import { type HttpClient, segment } from "../client.js";
+import type { LinkReportQuery, ListLinksQuery } from "../types.js";
 
-/** Search and paging for `links.list`. Raise `offset` until it reaches `total`. */
-export interface ListLinksQuery {
-  origin?: "standalone" | "post";
-  q?: string;
-  /** From 1 to 200. Default 50. */
-  limit?: number;
-  offset?: number;
-}
-
-/** Scope for `links.report`. Pass a link or a post, not both; neither reads the whole workspace. */
-export interface LinkReportQuery {
-  link_id?: string;
-  publication_id?: string;
-  /** Default 30. Breakdowns cover at most 30 days. */
-  days?: 7 | 30 | 90 | 365;
-}
-
-/**
- * Tracked links, QR codes, and click reports. Creating a link never changes a post.
- */
 export class Links {
-  constructor(private readonly http: HttpClient) {}
+  readonly #http: HttpClient;
 
-  /** Lists links with their 30-day clicks. */
-  async list(workspaceId: string, query: ListLinksQuery = {}): Promise<TrackedLinkLibrary> {
-    return (await this.http.get(linksPath(workspaceId), {
-      query: { ...query },
-    })) as TrackedLinkLibrary;
+  constructor(http: HttpClient) {
+    this.#http = http;
   }
 
-  /**
-   * Creates 1 to 100 links, or none if any is invalid. Destinations are kept exactly as given.
-   * @param requestId Stable ID for this exact batch. Repeat it with the same links after a lost response to get the first result.
-   * @returns The links in request order.
-   */
+  async list(workspaceId: string, query: ListLinksQuery = {}): Promise<TrackedLinkLibrary> {
+    return this.#http.get(linksPath(workspaceId), { query });
+  }
+
+  /** Repeating the same `requestId` and links returns the first result. */
   async create(
     workspaceId: string,
     requestId: string,
     links: TrackedLinkInput[],
   ): Promise<TrackedLink[]> {
-    const body = (await this.http.post(linksPath(workspaceId), {
-      request_id: requestId,
-      links,
-    })) as { links: TrackedLink[] };
-    return body.links;
+    const body = { request_id: requestId, links };
+    return (await this.#http.post<{ links: TrackedLink[] }>(linksPath(workspaceId), body)).links;
   }
 
-  /**
-   * Replaces every editable field, so include the values to keep. A locked link keeps its destinations.
-   * @throws PostMovoError with code `conflict` when `revision` is stale.
-   */
+  /** Replaces every field that can be changed: what is left out is cleared. */
   async update(
     workspaceId: string,
     linkId: string,
     input: TrackedLinkUpdate,
   ): Promise<TrackedLink> {
-    return (await this.http.patch(
-      linksPath(workspaceId, `/${encodeURIComponent(linkId)}`),
-      input,
-    )) as TrackedLink;
+    return this.#http.patch(linksPath(workspaceId, `/${segment(linkId)}`), input);
   }
 
-  /** Returns a QR code for the short URL as a data URL. */
+  /** The QR code as a `data:` address. */
   async qr(workspaceId: string, linkId: string, format: "png" | "svg" = "png"): Promise<string> {
-    const body = (await this.http.get(linksPath(workspaceId, `/${encodeURIComponent(linkId)}/qr`), {
-      query: { format },
-    })) as { data_url: string };
-    return body.data_url;
+    const path = linksPath(workspaceId, `/${segment(linkId)}/qr`);
+    return (await this.#http.get<{ data_url: string }>(path, { query: { format } })).data_url;
   }
 
-  /** Reads stored clicks for the workspace, one link, or one post. */
   async report(workspaceId: string, query: LinkReportQuery = {}): Promise<TrackedLinkReport> {
-    return (await this.http.get(linksPath(workspaceId, "/report"), {
-      query: { ...query },
-    })) as TrackedLinkReport;
+    return this.#http.get(linksPath(workspaceId, "/report"), { query });
   }
 }
 
-function linksPath(workspaceId: string, suffix = ""): string {
-  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/links${suffix}`;
-}
+const linksPath = (workspaceId: string, rest = "") =>
+  `/workspaces/${segment(workspaceId)}/links${rest}`;

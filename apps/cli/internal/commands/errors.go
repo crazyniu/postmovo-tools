@@ -10,26 +10,29 @@ import (
 	"os"
 	"slices"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 // interruptedCreate keeps the request ID of a create whose result is unknown.
 type interruptedCreate struct {
 	requestID string
 	err       error
+	what      string
 }
 
 func (e *interruptedCreate) Error() string {
-	return fmt.Sprintf("%v (to retry without a second post, repeat with --request-id %s)", e.err, e.requestID)
+	return fmt.Sprintf("%v (to retry without a second %s, repeat with --request-id %s)", e.err, e.what, e.requestID)
 }
 
 func (e *interruptedCreate) Unwrap() error { return e.err }
 
-func createError(requestID string, err error) error {
+func createError(requestID string, err error) error { return createErrorOf("post", requestID, err) }
+
+func createErrorOf(what, requestID string, err error) error {
 	if !api.Interrupted(err) {
 		return err
 	}
-	return &interruptedCreate{requestID: requestID, err: err}
+	return &interruptedCreate{requestID: requestID, err: err, what: what}
 }
 
 type errorReport struct {
@@ -44,7 +47,7 @@ type errorReport struct {
 // Main runs one command and returns the process exit code.
 func Main(version string) int {
 	args := os.Args[1:]
-	root := NewRoot(version)
+	root := Root(version)
 	root.SetArgs(args)
 	ctx, wrote := api.TrackCommandWrites(context.Background())
 	err := root.ExecuteContext(ctx)

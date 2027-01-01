@@ -2,274 +2,267 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/config"
+	"github.com/postmovo/postmovo/apps/cli/internal/output"
 )
 
-func newMediaCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "media",
-		Short: "Upload and list media attachments",
-	}
-	cmd.AddCommand(newMediaUploadCmd())
-	cmd.AddCommand(newMediaListCmd())
-	cmd.AddCommand(newMediaPrepareCmd())
-	cmd.AddCommand(newMediaUpdateCmd())
-	cmd.AddCommand(newMediaUsageCmd())
-	cmd.AddCommand(newMediaStorageCmd())
-	cmd.AddCommand(newMediaDeleteCmd())
-	cmd.AddCommand(newMediaRestoreCmd())
+func mediaCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "media", Short: "Upload and manage pictures, films and documents"}
+	cmd.AddCommand(mediaUploadCommand(), mediaListCommand(), mediaUpdateCommand(), mediaUsageCommand(), mediaStorageCommand(),
+		mediaDeleteCommand(), mediaRestoreCommand(), mediaPrepareImageCommand())
 	return cmd
 }
 
-func newMediaUpdateCmd() *cobra.Command {
+func mediaPath(id string) string { return "/media/" + url.PathEscape(id) }
+
+func mediaUploadCommand() *cobra.Command {
 	var altText string
 	cmd := &cobra.Command{
-		Use:   "update <media-id>",
-		Short: "Update media alt text",
-		Args:  cobra.ExactArgs(1),
+		Use: "upload <file>", Short: "Upload a file to the library", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !cmd.Flags().Changed("alt") {
-				return fmt.Errorf("--alt is required; pass an empty value to clear alt text")
-			}
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			if err := client.UpdateMedia(cmd.Context(), args[0], altText); err != nil {
+			endProgress := showProgress(cfg, client)
+			media, err := client.UploadFile(cmd.Context(), workspaceID, args[0], altText)
+			endProgress()
+			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(map[string]string{
-				"id":       args[0],
-				"alt_text": altText,
-				"status":   "updated",
-			}, "Updated alt text for media %s.", args[0])
+			return writerOf(cfg).ResultRows(media, []string{"ID", "URL", "ALT"}, [][]string{{media.View.ID, media.View.URL, media.View.AltText}})
 		},
 	}
-	cmd.Flags().StringVar(&altText, "alt", "", "alt text; pass an empty value to clear it")
+	cmd.Flags().StringVar(&altText, "alt", "", "description for people who do not see the file")
 	return cmd
 }
 
-func newMediaUsageCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "usage <media-id>",
-		Short: "List content that uses a media attachment",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			usage, err := client.GetMediaUsage(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			p := printerFrom(cfg)
-			if cfg.AsJSON {
-				return p.PrintJSON(usage)
-			}
-			if len(usage.Usage) == 0 {
-				p.Printf("Media %s is not in use.", args[0])
-				return nil
-			}
-			rows := make([][]string, 0, len(usage.Usage))
-			for _, item := range usage.Usage {
-				rows = append(rows, []string{
-					item.Kind,
-					item.ID,
-					emptyDash(item.Label),
-					emptyDash(item.Status),
-					emptyDash(item.ScheduledAt),
-				})
-			}
-			p.Table([]string{"KIND", "ID", "LABEL", "STATUS", "SCHEDULED"}, rows)
-			return nil
-		},
+// showProgress shows a person how much of a file was sent. The returned
+// function ends the line.
+func showProgress(cfg *config.Settings, client *api.Client) func() {
+	if cfg.AsJSON || cfg.Quiet || !output.IsTerminal(cfg.Stderr) {
+		return func() {}
+	}
+	shown := int64(-1)
+	client.UploadProgress = func(sent, total int64) {
+		if percent := sent * 100 / max(total, 1); percent != shown {
+			shown = percent
+			_, _ = fmt.Fprintf(cfg.Stderr, "\rUploading %3d%%", percent)
+		}
+	}
+	return func() {
+		if shown >= 0 {
+			_, _ = fmt.Fprintln(cfg.Stderr)
+		}
 	}
 }
 
-func newMediaStorageCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "storage",
-		Short: "Show media storage usage",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			storage, err := client.GetMediaStorage(cmd.Context(), workspaceID)
-			if err != nil {
-				return err
-			}
-			return printerFrom(cfg).ResultTable(storage,
-				[]string{"USED BYTES", "ASSETS", "INTERNAL BYTES", "LIMIT BYTES", "DIRECT UPLOAD"},
-				[][]string{{
-					strconv.FormatInt(storage.UsedBytes, 10),
-					strconv.Itoa(storage.AssetCount),
-					strconv.FormatInt(storage.InternalBytes, 10),
-					strconv.FormatInt(storage.LimitBytes, 10),
-					yesNo(storage.DirectUploadSupported),
-				}},
-			)
-		},
-	}
-}
-
-func newMediaDeleteCmd() *cobra.Command {
-	return newConfirmedDeleteCmd(
-		"delete <media-id>",
-		"Delete an unused media attachment",
-		"media",
-		(*api.Client).DeleteMedia,
-	)
-}
-
-func newMediaRestoreCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "restore <media-id>", Short: "Take media back out of the trash", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			if _, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPost, workspaceItemPath("media", args[0])+"/restore", nil, nil); err != nil {
-				return err
-			}
-			return printerFrom(cfg).Resultf(map[string]string{"id": args[0], "status": "restored"}, "Restored media %s.", args[0])
-		},
-	}
-}
-
-func newMediaUploadCmd() *cobra.Command {
-	var altText string
-
-	cmd := &cobra.Command{
-		Use:   "upload <file>",
-		Short: "Upload a media file",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			if !cfg.AsJSON && !cfg.Quiet && stderrIsTerminal() {
-				client.UploadProgress = func(sent, total int64) {
-					fmt.Fprintf(os.Stderr, "\rUploading %d%%", sent*100/max(total, 1))
-					if sent >= total {
-						fmt.Fprintln(os.Stderr)
-					}
-				}
-			}
-			media, err := client.UploadMedia(cmd.Context(), workspaceID, args[0], altText)
-			if err != nil {
-				return err
-			}
-			return printerFrom(cfg).ResultTable(media, []string{"ID", "URL", "ALT"}, [][]string{{
-				media.ID,
-				media.URL,
-				emptyDash(media.AltText),
-			}})
-		},
-	}
-	cmd.Flags().StringVar(&altText, "alt", "", "alt text for the uploaded media")
-	return cmd
-}
-
-func newMediaListCmd() *cobra.Command {
+func mediaListCommand() *cobra.Command {
 	var limit int
 	var search string
 	var unused, trash bool
-
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List media attachments",
-		Args:  cobra.NoArgs,
+		Use: "list", Short: "List the files of the library", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			filters := url.Values{}
-			if search != "" {
-				filters.Set("search", search)
-			}
+			ctx, limit := listPages(cmd, limit)
+			query := pageQuery(map[string]string{"workspace_id": workspaceID, "search": search}, limit, 0)
 			if unused {
-				filters.Set("filter", "unused")
+				query.Set("filter", "unused")
 			}
 			if trash {
-				filters.Set("lifecycle", "trash")
+				query.Set("lifecycle", "trash")
 			}
-			ctx, size := listPages(cmd, limit)
-			media, err := client.ListMedia(ctx, workspaceID, size, filters)
+			type file struct {
+				ID        string `json:"id"`
+				Filename  string `json:"original_filename"`
+				Size      int64  `json:"size"`
+				AltText   string `json:"alt_text"`
+				CreatedAt string `json:"created_at"`
+			}
+			_, answer, err := api.Call[struct {
+				Media []api.Item[file] `json:"media"`
+			}](ctx, client, http.MethodGet, "/media", query, nil)
 			if err != nil {
 				return err
 			}
-			return printList(cfg, media, []string{"ID", "FILENAME", "SIZE", "ALT", "CREATED"}, "No media has been uploaded for this workspace.", func(item api.MediaListItem) []string {
-				return []string{
-					item.ID,
-					emptyDash(item.OriginalFilename),
-					strconv.FormatInt(item.Size, 10),
-					emptyDash(item.AltText),
-					emptyDash(item.CreatedAt),
-				}
+			return showList(cfg, answer.Media, []string{"ID", "FILENAME", "SIZE", "ALT", "CREATED"}, "", func(item api.Item[file]) []string {
+				return []string{item.View.ID, item.View.Filename, strconv.FormatInt(item.View.Size, 10), shortText(item.View.AltText, 80), item.View.CreatedAt}
 			})
 		},
 	}
-	cmd.Flags().IntVar(&limit, "limit", 0, "maximum number of media items to return")
-	cmd.Flags().StringVar(&search, "search", "", "match the file name, alt text or tag")
-	cmd.Flags().BoolVar(&unused, "unused", false, "only media no post uses")
-	cmd.Flags().BoolVar(&trash, "trash", false, "show the trash, see 'media restore'")
+	cmd.Flags().IntVar(&limit, "limit", 0, "how many files to list")
+	cmd.Flags().StringVar(&search, "search", "", "words in the file name, the description or a tag")
+	cmd.Flags().BoolVar(&unused, "unused", false, "show only files that no post uses")
+	cmd.Flags().BoolVar(&trash, "trash", false, "show the files in the trash")
 	addAllPagesFlag(cmd)
 	return cmd
 }
 
-func newMediaPrepareCmd() *cobra.Command {
-	var account, format, settingsFile, alt string
-	cmd := &cobra.Command{Use: "prepare-image <media-id>", Short: "Fit a separate image copy for one destination", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, client, workspaceID, _, err := postRuntime(cmd)
-		if err != nil {
-			return err
-		}
-		ids, _, err := resolveAccounts(cmd, client, workspaceID, []string{account})
-		if err != nil {
-			return err
-		}
-		input := api.PrepareMediaImageInput{AccountID: ids[0], OutputProfile: format, AltText: changedFlag(cmd, "alt", alt)}
-		if strings.TrimSpace(settingsFile) != "" {
-			data, err := contentFromFlags("", settingsFile)
+func mediaUpdateCommand() *cobra.Command {
+	var altText string
+	cmd := &cobra.Command{
+		Use: "update <media-id>", Short: "Change the description of a file", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("alt") {
+				return errors.New("pass --alt with the new description; an empty one takes it away")
+			}
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
-			if err := json.Unmarshal([]byte(data), &input.Settings); err != nil {
-				return fmt.Errorf("decode destination settings: %w", err)
+			if err := client.SetAltText(cmd.Context(), args[0], altText); err != nil {
+				return err
 			}
-		}
-		result, err := client.PrepareMediaImage(cmd.Context(), args[0], input)
-		if err != nil {
-			return err
-		}
-		return printerFrom(cfg).Resultf(result, "Ready image copy: %s. Attach this media ID explicitly. Original retained.", result.Media.ID)
-	}}
-	cmd.Flags().StringVar(&account, "account", "", "Connected account ID or slug")
-	cmd.Flags().StringVar(&format, "output-profile", "", "Explicit destination format from capabilities")
-	cmd.Flags().StringVar(&settingsFile, "settings-file", "", "Destination settings JSON file, or - for stdin")
-	cmd.Flags().StringVar(&alt, "alt", "", "Alt text for the fitted copy; pass an empty value to clear")
-	_ = cmd.MarkFlagRequired("account")
-	_ = cmd.MarkFlagRequired("output-profile")
+			return writerOf(cfg).Done(map[string]string{"id": args[0], "alt_text": altText, "status": "updated"}, "Updated media %s.", args[0])
+		},
+	}
+	cmd.Flags().StringVar(&altText, "alt", "", "description for people who do not see the file")
 	return cmd
 }
 
-// stderrIsTerminal keeps progress lines out of redirected and scripted output.
-func stderrIsTerminal() bool {
-	info, err := os.Stderr.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+func mediaUsageCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "usage <media-id>", Short: "List where a file is used", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, err := signedInRuntime(cmd)
+			if err != nil {
+				return err
+			}
+			type use struct {
+				Kind        string `json:"kind"`
+				ID          string `json:"id"`
+				Label       string `json:"label"`
+				Status      string `json:"status"`
+				ScheduledAt string `json:"scheduled_at"`
+			}
+			_, answer, err := api.Call[struct {
+				Usage []api.Item[use] `json:"usage"`
+			}](cmd.Context(), client, http.MethodGet, mediaPath(args[0])+"/usage", nil, nil)
+			if err != nil {
+				return err
+			}
+			return showList(cfg, answer.Usage, []string{"KIND", "ID", "LABEL", "STATUS", "SCHEDULED"}, "", func(item api.Item[use]) []string {
+				return []string{item.View.Kind, item.View.ID, item.View.Label, item.View.Status, item.View.ScheduledAt}
+			})
+		},
+	}
+}
+
+func mediaStorageCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "storage", Short: "Show how much room the files take", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
+			}
+			raw, storage, err := api.Call[struct {
+				UsedBytes     int64 `json:"used_bytes"`
+				AssetCount    int64 `json:"asset_count"`
+				InternalBytes int64 `json:"internal_bytes"`
+				LimitBytes    int64 `json:"limit_bytes"`
+				DirectUpload  bool  `json:"direct_upload_supported"`
+			}](cmd.Context(), client, http.MethodGet, "/media/storage", url.Values{"workspace_id": {workspaceID}}, nil)
+			if err != nil {
+				return err
+			}
+			row := []string{fmt.Sprint(storage.UsedBytes), fmt.Sprint(storage.AssetCount), fmt.Sprint(storage.InternalBytes), fmt.Sprint(storage.LimitBytes), yesOrNo(storage.DirectUpload)}
+			return writerOf(cfg).ResultRows(raw, []string{"USED BYTES", "ASSETS", "INTERNAL BYTES", "LIMIT BYTES", "DIRECT UPLOAD"}, [][]string{row})
+		},
+	}
+}
+
+func mediaDeleteCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "delete <media-id>", Short: "Put a file into the trash", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, err := signedInRuntime(cmd)
+			if err != nil {
+				return err
+			}
+			if err := askYes(cfg, fmt.Sprintf("Delete media %s?", args[0])); err != nil {
+				return err
+			}
+			if _, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodDelete, mediaPath(args[0]), nil, nil); err != nil {
+				return err
+			}
+			return writerOf(cfg).Done(map[string]string{"id": args[0], "status": "deleted"}, "Deleted media %s.", args[0])
+		},
+	}
+}
+
+func mediaRestoreCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "restore <media-id>", Short: "Take a file out of the trash", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, err := signedInRuntime(cmd)
+			if err != nil {
+				return err
+			}
+			if _, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPost, mediaPath(args[0])+"/restore", nil, nil); err != nil {
+				return err
+			}
+			return writerOf(cfg).Done(map[string]string{"id": args[0], "status": "restored"}, "Restored media %s.", args[0])
+		},
+	}
+}
+
+func mediaPrepareImageCommand() *cobra.Command {
+	var account, profile, settingsFile, altText string
+	cmd := &cobra.Command{
+		Use: "prepare-image <media-id>", Short: "Make a copy of a picture in the form a network takes", Args: cobra.ExactArgs(1),
+		Long: "Make a copy of a picture in the form a network takes. The copy gets an ID of its own, and the original stays.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
+			}
+			request := struct {
+				AccountID     string                     `json:"account_id"`
+				OutputProfile string                     `json:"output_profile"`
+				Settings      map[string]json.RawMessage `json:"settings,omitempty"`
+				AltText       string                     `json:"alt_text,omitempty"`
+			}{OutputProfile: profile, AltText: altText}
+			if settingsFile != "" {
+				data, err := os.ReadFile(settingsFile)
+				if err != nil {
+					return err
+				}
+				if err := json.Unmarshal(plainText(data), &request.Settings); err != nil {
+					return fmt.Errorf("%s must hold a JSON object: %w", settingsFile, err)
+				}
+			}
+			if request.AccountID, err = resolveAccount(cmd, client, workspaceID, account); err != nil {
+				return err
+			}
+			raw, answer, err := api.Call[struct {
+				Media api.Media `json:"media"`
+			}](cmd.Context(), client, http.MethodPost, mediaPath(args[0])+"/prepare-image", nil, request)
+			if err != nil {
+				return err
+			}
+			return writerOf(cfg).ResultRows(raw, []string{"ID", "URL", "ALT"}, [][]string{{answer.Media.ID, answer.Media.URL, answer.Media.AltText}})
+		},
+	}
+	cmd.Flags().StringVar(&account, "account", "", "account the picture is for")
+	cmd.Flags().StringVar(&profile, "output-profile", "", "form of post, as \"postmovo provider capabilities\" lists it under OUTPUT")
+	cmd.Flags().StringVar(&settingsFile, "settings-file", "", "JSON file with settings of the network")
+	cmd.Flags().StringVar(&altText, "alt", "", "description of the copy; without it, it keeps the one of the original")
+	_ = cmd.MarkFlagRequired("account")
+	_ = cmd.MarkFlagRequired("output-profile")
+	return cmd
 }

@@ -1,6 +1,6 @@
 # postmovo
 
-Run the PostMovo CLI and MCP proxy without installing Go or downloading release archives by hand. The `postmovo` and `postmovo-mcp` commands resolve a verified prebuilt binary from postmovo.com and exec it with your arguments.
+Run the PostMovo CLI and MCP proxy without installing Go or downloading release archives by hand. The `postmovo` and `postmovo-mcp` commands run the finished program from postmovo.com, whose checksum they verify, with your arguments.
 
 ```bash
 npm install -g postmovo
@@ -11,26 +11,25 @@ postmovo post create --help
 
 `postmovo-mcp` exposes the same release's MCP proxy for agents and coding tools.
 
-## How resolution works
+## Where the program comes from
 
-1. `POSTMOVO_CLI_BIN` (or `POSTMOVO_MCP_BIN` for the proxy) points at an exact binary. Nothing is downloaded.
-2. Otherwise the wrapper downloads `postmovo-<os>-<arch>` of a version-shaped release tag from `https://postmovo.com/downloads/<tag>/` into `~/.cache/postmovo/cli/<tag>/` (override the root with `POSTMOVO_CLI_DIR`; the tag segment always applies), verifies its detached `.sha256` checksum, installs it atomically, and records the verified hash beside it.
-3. Every later run re-verifies the cached binary against the recorded hash before executing it. A tampered, replaced, or symlinked cache forces a fresh verified download instead of running.
-4. The child process inherits stdio, so interactive login, prompts, and TTY output behave like the native binary. Its exit code passes through unchanged.
+1. `POSTMOVO_CLI_BIN` (or `POSTMOVO_MCP_BIN` for the proxy) names a program of your own. It is run as it is, and nothing is downloaded.
+2. Otherwise the package downloads `postmovo-<os>-<arch>` of its release from `https://postmovo.com/downloads/<tag>/`, compares it with the published `.sha256` file and keeps it in `~/.cache/postmovo/cli/<tag>/`.
+3. Every later start compares the kept file with its checksum before running it. A changed, replaced or linked file is downloaded again.
+4. The program uses your terminal directly, so sign-in and prompts work as usual. Its exit code is passed on.
 
-Supported targets match the release matrix: `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `win32-x64`.
+There are programs for `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64` and `win32-x64`.
 
 ## Environment
 
-| Variable                        | Effect                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------- |
-| `POSTMOVO_CLI_TAG`              | Release tag to install (default: pinned in `package.json`)                |
-| `POSTMOVO_CLI_DIR`              | Binary cache directory                                                    |
-| `POSTMOVO_CLI_BIN`              | Exact `postmovo` binary path, skips download                              |
-| `POSTMOVO_MCP_BIN`              | Exact `postmovo-mcp` binary path, skips download                          |
-| `POSTMOVO_CLI_ALLOW_UNVERIFIED` | `1` installs from releases that predate checksum assets (not recommended) |
+| Variable           | Effect                                                    |
+| ------------------ | --------------------------------------------------------- |
+| `POSTMOVO_CLI_TAG` | Release to run (default: the one named in `package.json`) |
+| `POSTMOVO_CLI_DIR` | Folder the programs are kept in                           |
+| `POSTMOVO_CLI_BIN` | Path of your own `postmovo`, nothing is downloaded        |
+| `POSTMOVO_MCP_BIN` | Path of your own `postmovo-mcp`, nothing is downloaded    |
 
-Checksum verification fails closed: a mismatch or a missing `.sha256` asset aborts the install with a clear error. Releases that predate checksum assets need `POSTMOVO_CLI_ALLOW_UNVERIFIED=1` or, better, a newer release tag. The bypass prints a loud warning to stderr every time it is used, so check CI logs for it.
+A file without a checksum, or with another one, is never installed.
 
 ## Versioning
 

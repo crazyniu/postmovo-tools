@@ -1,289 +1,262 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
-	"github.com/openpost/cli/internal/config"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
-func newScheduleCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "schedule",
-		Short: "Manage reusable posting schedule slots",
-		Long: "Manage the weekly slots queued posts publish at, in the workspace's time zone. An account\n" +
-			"without its own slots uses the workspace's. Its first own slot replaces them for that account.",
-	}
-	cmd.AddCommand(newScheduleListCmd())
-	cmd.AddCommand(newScheduleCreateCmd())
-	cmd.AddCommand(newScheduleUpdateCmd())
-	cmd.AddCommand(newScheduleDeleteCmd())
-	cmd.AddCommand(newScheduleSuggestCmd())
-	cmd.AddCommand(newScheduleNextCmd())
-	cmd.AddCommand(newScheduleGoalCmd())
+func scheduleCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "schedule", Short: "Manage posting times, which the queue fills"}
+	cmd.AddCommand(scheduleListCommand(), scheduleCreateCommand(), scheduleUpdateCommand(), scheduleDeleteCommand(),
+		scheduleSuggestCommand(), scheduleNextCommand(), scheduleGoalCommand())
 	return cmd
 }
 
-func newScheduleListCmd() *cobra.Command {
+type postingTime struct {
+	ID       string `json:"id"`
+	Day      int    `json:"local_day_of_week"`
+	Hour     int    `json:"local_hour"`
+	Minute   int    `json:"local_minute"`
+	Label    string `json:"label"`
+	IsActive bool   `json:"is_active"`
+}
+
+var postingTimeHeader = []string{"ID", "DAY", "TIME", "LABEL", "ACTIVE"}
+
+func (t postingTime) row() []string {
+	return []string{t.ID, time.Weekday(t.Day).String(), fmt.Sprintf("%02d:%02d", t.Hour, t.Minute), t.Label, yesOrNo(t.IsActive)}
+}
+
+// clockFlags are a weekday and a time on the clock of the workspace.
+type clockFlags struct {
+	day, hour, minute int
+	label             string
+}
+
+func (f *clockFlags) add(cmd *cobra.Command) {
+	cmd.Flags().IntVar(&f.day, "day", 0, "day of the week, from 0 for Sunday to 6 for Saturday")
+	cmd.Flags().IntVar(&f.hour, "hour", 0, "hour from 0 to 23, on the clock of the workspace")
+	cmd.Flags().IntVar(&f.minute, "minute", 0, "minute from 0 to 59")
+	cmd.Flags().StringVar(&f.label, "label", "", "name of the time")
+}
+
+func (f *clockFlags) check() error {
+	for _, field := range []struct {
+		flag       string
+		value, max int
+	}{{"--day", f.day, 6}, {"--hour", f.hour, 23}, {"--minute", f.minute, 59}} {
+		if field.value < 0 || field.value > field.max {
+			return fmt.Errorf("%s must be from 0 to %d", field.flag, field.max)
+		}
+	}
+	return nil
+}
+
+// addAccount puts the ID of the named account into a query or body.
+func addAccount(cmd *cobra.Command, client *api.Client, workspaceID, selector string, set func(id string)) error {
+	ids, _, err := channelsNamed(cmd, client, workspaceID, []string{selector})
+	if len(ids) > 0 {
+		set(ids[0])
+	}
+	return err
+}
+
+func scheduleListCommand() *cobra.Command {
 	var account string
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List posting schedule slots",
-		Args:  cobra.NoArgs,
+		Use: "list", Short: "List the posting times of the workspace or of one account", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			accountID, err := optionalAccount(cmd, client, workspaceID, account)
+			query := url.Values{"workspace_id": {workspaceID}}
+			if err := addAccount(cmd, client, workspaceID, account, func(id string) { query.Set("social_account_id", id) }); err != nil {
+				return err
+			}
+			_, times, err := api.Call[[]api.Item[postingTime]](cmd.Context(), client, http.MethodGet, "/posting-schedules", query, nil)
 			if err != nil {
 				return err
 			}
-			schedules, err := client.ListPostingSchedules(cmd.Context(), workspaceID, accountID)
-			if err != nil {
-				return err
-			}
-			return printPostingSchedules(cfg, schedules)
+			return showList(cfg, *times, postingTimeHeader, "", func(item api.Item[postingTime]) []string { return item.View.row() })
 		},
 	}
-	cmd.Flags().StringVar(&account, "account", "", "only this account's own slots, by slug or ID")
+	cmd.Flags().StringVar(&account, "account", "", "account with posting times of its own")
 	return cmd
 }
 
-func optionalAccount(cmd *cobra.Command, client *api.Client, workspaceID, selector string) (string, error) {
-	if selector == "" {
-		return "", nil
-	}
-	return resolveAccount(cmd, client, workspaceID, selector)
-}
-
-func newScheduleCreateCmd() *cobra.Command {
-	var day, hour, minute int
-	var label, account string
+func scheduleCreateCommand() *cobra.Command {
+	var clock clockFlags
+	var account string
 	cmd := &cobra.Command{
-		Use:   "create",
-		Short: "Create a weekly posting schedule slot",
-		Args:  cobra.NoArgs,
+		Use: "create", Short: "Add a posting time", Args: cobra.NoArgs,
+		Example: "postmovo schedule create --day 1 --hour 9 --minute 30 --account news",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !cmd.Flags().Changed("day") || !cmd.Flags().Changed("hour") {
-				return fmt.Errorf("--day and --hour are required")
-			}
-			if err := validateScheduleTime(day, hour, minute); err != nil {
+			if err := clock.check(); err != nil {
 				return err
 			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			accountID, err := optionalAccount(cmd, client, workspaceID, account)
+			// The API wants the older fields too and does not read them when the
+			// local ones are there.
+			body := map[string]any{
+				"workspace_id": workspaceID, "local_day_of_week": clock.day, "local_hour": clock.hour, "local_minute": clock.minute,
+				"day_of_week": 0, "utc_hour": 0, "utc_minute": 0,
+			}
+			if clock.label != "" {
+				body["label"] = clock.label
+			}
+			if err := addAccount(cmd, client, workspaceID, account, func(id string) { body["social_account_id"] = id }); err != nil {
+				return err
+			}
+			raw, created, err := api.Call[postingTime](cmd.Context(), client, http.MethodPost, "/posting-schedules", nil, body)
 			if err != nil {
 				return err
 			}
-			schedule, err := client.CreatePostingSchedule(cmd.Context(), api.CreatePostingScheduleInput{
-				WorkspaceID:    workspaceID,
-				LocalDayOfWeek: &day,
-				LocalHour:      &hour,
-				LocalMinute:    &minute,
-				Label:          label,
-				AccountID:      accountID,
-			})
-			if err != nil {
-				return err
-			}
-			return printPostingSchedule(cfg, schedule)
+			return writerOf(cfg).ResultRows(raw, postingTimeHeader, [][]string{created.row()})
 		},
 	}
-	bindScheduleTime(cmd, &day, &hour, &minute)
-	cmd.Flags().StringVar(&label, "label", "", "display label")
-	cmd.Flags().StringVar(&account, "account", "", "add it to this account's own slots, by slug or ID")
+	clock.add(cmd)
+	cmd.Flags().StringVar(&account, "account", "", "account the time is for; without it, it is for the workspace")
+	_ = cmd.MarkFlagRequired("day")
+	_ = cmd.MarkFlagRequired("hour")
 	return cmd
 }
 
-func newScheduleUpdateCmd() *cobra.Command {
-	var day, hour, minute int
-	var label string
+func scheduleUpdateCommand() *cobra.Command {
+	var clock clockFlags
 	var active, inactive bool
 	cmd := &cobra.Command{
-		Use:   "update <schedule-id>",
-		Short: "Update a posting schedule slot",
-		Args:  cobra.ExactArgs(1),
+		Use: "update <schedule-id>", Short: "Change a posting time or switch it off", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if active && inactive {
-				return fmt.Errorf("--active and --inactive cannot be used together")
-			}
-			if err := validateScheduleTime(day, hour, minute); err != nil {
+			if err := clock.check(); err != nil {
 				return err
 			}
-			input := api.UpdatePostingScheduleInput{
-				DayOfWeek: changedFlag(cmd, "day", day),
-				UTCHour:   changedFlag(cmd, "hour", hour),
-				UTCMinute: changedFlag(cmd, "minute", minute),
-				Label:     changedFlag(cmd, "label", label),
+			// These names are older than the workspace's own clock, which they mean.
+			body := map[string]any{}
+			for _, field := range []struct {
+				flag, name string
+				value      any
+			}{
+				{"day", "day_of_week", clock.day}, {"hour", "utc_hour", clock.hour}, {"minute", "utc_minute", clock.minute}, {"label", "label", clock.label},
+				{"active", "is_active", active}, {"inactive", "is_active", !inactive},
+			} {
+				if cmd.Flags().Changed(field.flag) {
+					body[field.name] = field.value
+				}
 			}
-			if active || inactive {
-				input.IsActive = &active
+			if len(body) == 0 {
+				return errors.New("pass a flag to change")
 			}
-			if input.DayOfWeek == nil && input.UTCHour == nil && input.UTCMinute == nil && input.Label == nil && input.IsActive == nil {
-				return fmt.Errorf("at least one update flag is required")
-			}
-
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
-			schedule, err := client.UpdatePostingSchedule(cmd.Context(), args[0], input)
+			raw, updated, err := api.Call[postingTime](cmd.Context(), client, http.MethodPatch, "/posting-schedules/"+url.PathEscape(args[0]), nil, body)
 			if err != nil {
 				return err
 			}
-			return printPostingSchedule(cfg, schedule)
+			return writerOf(cfg).ResultRows(raw, postingTimeHeader, [][]string{updated.row()})
 		},
 	}
-	bindScheduleTime(cmd, &day, &hour, &minute)
-	cmd.Flags().StringVar(&label, "label", "", "display label; pass an empty value to clear it")
-	cmd.Flags().BoolVar(&active, "active", false, "enable the slot")
-	cmd.Flags().BoolVar(&inactive, "inactive", false, "disable the slot")
+	clock.add(cmd)
+	cmd.Flags().BoolVar(&active, "active", false, "use the time again")
+	cmd.Flags().BoolVar(&inactive, "inactive", false, "keep the time but do not use it")
+	cmd.MarkFlagsMutuallyExclusive("active", "inactive")
 	return cmd
 }
 
-func newScheduleDeleteCmd() *cobra.Command {
-	return newConfirmedDeleteCmd(
-		"delete <schedule-id>",
-		"Delete a posting schedule slot",
-		"posting schedule",
-		(*api.Client).DeletePostingSchedule,
-	)
+func scheduleDeleteCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "delete <schedule-id>", Short: "Delete a posting time", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, err := signedInRuntime(cmd)
+			if err != nil {
+				return err
+			}
+			if err := askYes(cfg, fmt.Sprintf("Delete posting time %s?", args[0])); err != nil {
+				return err
+			}
+			raw, answer, err := api.Call[api.ActionResult](cmd.Context(), client, http.MethodDelete, "/posting-schedules/"+url.PathEscape(args[0]), nil, nil)
+			if err != nil {
+				return err
+			}
+			return writerOf(cfg).Done(raw, "%s", firstGiven(answer.Message, "Deleted."))
+		},
+	}
 }
 
-func newScheduleSuggestCmd() *cobra.Command {
-	var postsPerDay int
+func scheduleSuggestCommand() *cobra.Command {
+	var perDay int
 	cmd := &cobra.Command{
-		Use:   "suggest",
-		Short: "Create a suggested seven-day posting schedule",
-		Long:  "Create active workspace-local schedule slots for every day of the week.",
-		Args:  cobra.NoArgs,
+		Use: "suggest", Short: "Add posting times for every day of the week", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if postsPerDay < 1 || postsPerDay > 10 {
-				return fmt.Errorf("--posts-per-day must be between 1 and 10")
+			if perDay < 1 || perDay > 10 {
+				return errors.New("--posts-per-day must be from 1 to 10")
 			}
-			cfg, err := runtimeFrom(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			ok, err := confirmMutation(cfg, fmt.Sprintf("Create %d posting schedule slots?", postsPerDay*7))
+			if err := askYes(cfg, fmt.Sprintf("Add %d posting times?", 7*perDay)); err != nil {
+				return err
+			}
+			raw, answer, err := api.Call[struct {
+				Schedules []postingTime `json:"schedules"`
+			}](cmd.Context(), client, http.MethodPost, "/posting-schedules/suggest", nil, map[string]any{"workspace_id": workspaceID, "posts_per_day": perDay})
 			if err != nil {
 				return err
 			}
-			if !ok {
-				printerFrom(cfg).Printf("Canceled.")
-				return nil
+			rows := make([][]string, len(answer.Schedules))
+			for i, added := range answer.Schedules {
+				rows[i] = added.row()
 			}
-			client, err := clientFrom(cfg)
-			if err != nil {
-				return err
-			}
-			workspaceID, err := activeWorkspaceID(cmd.Context(), cfg, client)
-			if err != nil {
-				return err
-			}
-			result, err := client.SuggestPostingSchedule(cmd.Context(), workspaceID, postsPerDay)
-			if err != nil {
-				return err
-			}
-			return printerFrom(cfg).Resultf(result, "%s", result.Message)
+			return writerOf(cfg).ResultRows(raw, postingTimeHeader, rows)
 		},
 	}
-	cmd.Flags().IntVar(&postsPerDay, "posts-per-day", 3, "number of slots to create per day (1-10)")
+	cmd.Flags().IntVar(&perDay, "posts-per-day", 3, "posting times for each day, from 1 to 10")
 	return cmd
 }
 
-func newScheduleNextCmd() *cobra.Command {
+func scheduleNextCommand() *cobra.Command {
 	var account string
 	cmd := &cobra.Command{
-		Use:   "next",
-		Short: "Find the next available posting slot",
-		Args:  cobra.NoArgs,
+		Use: "next", Short: "Show the next free posting time", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			accountID, err := optionalAccount(cmd, client, workspaceID, account)
+			query := url.Values{"workspace_id": {workspaceID}}
+			if err := addAccount(cmd, client, workspaceID, account, func(id string) { query.Set("social_account_id", id) }); err != nil {
+				return err
+			}
+			raw, next, err := api.Call[struct {
+				Time    string      `json:"slot_time"`
+				Message string      `json:"message"`
+				Slot    postingTime `json:"slot"`
+			}](cmd.Context(), client, http.MethodGet, "/posting-schedules/next-slot", query, nil)
 			if err != nil {
 				return err
 			}
-			result, err := client.NextAvailableSlot(cmd.Context(), api.NextAvailableSlotInput{WorkspaceID: workspaceID, AccountID: accountID})
-			if err != nil {
-				return err
+			if next.Time == "" {
+				return writerOf(cfg).Done(raw, "%s", firstGiven(next.Message, "No posting time is free."))
 			}
-			if cfg.AsJSON {
-				return printerFrom(cfg).PrintJSON(result)
-			}
-			if strings.TrimSpace(result.SlotTime) == "" {
-				printerFrom(cfg).Printf("%s", result.Message)
-				return nil
-			}
-			printerFrom(cfg).Table([]string{"TIME", "SLOT", "MESSAGE"}, [][]string{{
-				result.SlotTime,
-				postingScheduleLabel(result.Slot),
-				emptyDash(result.Message),
-			}})
-			return nil
+			return writerOf(cfg).ResultRows(raw, []string{"TIME", "SLOT", "MESSAGE"}, [][]string{{next.Time, next.Slot.ID, next.Message}})
 		},
 	}
-	cmd.Flags().StringVar(&account, "account", "", "next free slot of this account's queue, by slug or ID")
-	return cmd
-}
-
-func newScheduleGoalCmd() *cobra.Command {
-	var perWeek int
-	cmd := &cobra.Command{
-		Use:   "goal [account]",
-		Short: "Show or set how many posts an account should publish each week",
-		Args:  cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			set := cmd.Flags().Changed("per-week")
-			if set && len(args) == 0 {
-				return fmt.Errorf("name the account to set a goal for")
-			}
-			if perWeek < 0 || perWeek > 100 {
-				return fmt.Errorf("--per-week must be from 0 to 100")
-			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			accountID, err := optionalAccount(cmd, client, workspaceID, strings.Join(args, ""))
-			if err != nil {
-				return err
-			}
-			if set {
-				raw, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPut, "/accounts/"+url.PathEscape(accountID)+"/posting-goal", nil, map[string]int{"weekly_posts": perWeek})
-				if err != nil {
-					return err
-				}
-				return printerFrom(cfg).Resultf(raw, "%s should publish %d post(s) a week.", args[0], perWeek)
-			}
-			now := time.Now().UTC()
-			_, goals, err := api.Call[queueItems[postingGoal]](cmd.Context(), client, http.MethodGet, "/posting-schedules/posting-goals",
-				url.Values{"workspace_id": {workspaceID}, "from": {now.AddDate(0, 0, -7).Format(time.RFC3339)}, "before": {now.Format(time.RFC3339)}}, nil)
-			if err != nil {
-				return err
-			}
-			items := slices.DeleteFunc(goals.Items, func(goal postingGoal) bool { return accountID != "" && goal.AccountID != accountID })
-			return printList(cfg, items, []string{"ACCOUNT", "POSTS A WEEK", "LAST 7 DAYS"}, "No posting goals are set.", func(goal postingGoal) []string {
-				return []string{goal.AccountID, strconv.Itoa(goal.WeeklyPosts), strconv.Itoa(goal.Sent)}
-			})
-		},
-	}
-	cmd.Flags().IntVar(&perWeek, "per-week", 0, "set the goal; 0 removes it")
+	cmd.Flags().StringVar(&account, "account", "", "account with a queue of its own")
 	return cmd
 }
 
@@ -293,58 +266,51 @@ type postingGoal struct {
 	Sent        int    `json:"sent"`
 }
 
-func printPostingSchedule(cfg *config.Runtime, schedule *api.PostingSchedule) error {
-	if cfg.AsJSON {
-		return printerFrom(cfg).PrintJSON(schedule)
+func scheduleGoalCommand() *cobra.Command {
+	var perWeek int
+	cmd := &cobra.Command{
+		Use: "goal [account]", Short: "Show or set how many posts a week an account should have", Args: cobra.MaximumNArgs(1),
+		Long: "Show how many posts a week each account should have and how many went out in the last 7 days. With --per-week, set the number for one account.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
+			}
+			accountID := ""
+			if len(args) == 1 {
+				if accountID, err = resolveAccount(cmd, client, workspaceID, args[0]); err != nil {
+					return err
+				}
+			}
+			if cmd.Flags().Changed("per-week") {
+				if accountID == "" {
+					return errors.New("name the account the goal is for")
+				}
+				if perWeek < 0 || perWeek > 100 {
+					return errors.New("--per-week must be from 0 to 100")
+				}
+				raw, goal, err := api.Call[postingGoal](cmd.Context(), client, http.MethodPut, "/accounts/"+url.PathEscape(accountID)+"/posting-goal", nil, map[string]int{"weekly_posts": perWeek})
+				if err != nil {
+					return err
+				}
+				return writerOf(cfg).Done(raw, "The goal for account %s is %d posts a week.", accountID, goal.WeeklyPosts)
+			}
+			now := time.Now().UTC()
+			_, answer, err := api.Call[queueItems[api.Item[postingGoal]]](cmd.Context(), client, http.MethodGet, "/posting-schedules/posting-goals", url.Values{
+				"workspace_id": {workspaceID}, "from": {now.AddDate(0, 0, -7).Format(time.RFC3339)}, "before": {now.Format(time.RFC3339)},
+			}, nil)
+			if err != nil {
+				return err
+			}
+			goals := answer.Items
+			if accountID != "" {
+				goals = slices.DeleteFunc(goals, func(goal api.Item[postingGoal]) bool { return goal.View.AccountID != accountID })
+			}
+			return showList(cfg, goals, []string{"ACCOUNT", "WEEKLY POSTS", "SENT"}, "", func(goal api.Item[postingGoal]) []string {
+				return []string{goal.View.AccountID, strconv.Itoa(goal.View.WeeklyPosts), strconv.Itoa(goal.View.Sent)}
+			})
+		},
 	}
-	return printPostingSchedules(cfg, []api.PostingSchedule{*schedule})
-}
-
-func printPostingSchedules(cfg *config.Runtime, schedules []api.PostingSchedule) error {
-	return printList(cfg, schedules, []string{"ID", "DAY", "TIME", "LABEL", "ACTIVE"}, "No posting schedule slots are configured for this workspace.", func(schedule api.PostingSchedule) []string {
-		return []string{
-			schedule.ID,
-			scheduleDayName(schedule.LocalDayOfWeek),
-			fmt.Sprintf("%02d:%02d", schedule.LocalHour, schedule.LocalMinute),
-			emptyDash(schedule.Label),
-			yesNo(schedule.IsActive),
-		}
-	})
-}
-
-func bindScheduleTime(cmd *cobra.Command, day, hour, minute *int) {
-	cmd.Flags().IntVar(day, "day", 0, "workspace-local day of week (0=Sunday, 6=Saturday)")
-	cmd.Flags().IntVar(hour, "hour", 0, "workspace-local hour (0-23)")
-	cmd.Flags().IntVar(minute, "minute", 0, "workspace-local minute (0-59)")
-}
-
-func validateScheduleTime(day, hour, minute int) error {
-	if day < 0 || day > 6 {
-		return fmt.Errorf("--day must be between 0 (Sunday) and 6 (Saturday)")
-	}
-	if hour < 0 || hour > 23 {
-		return fmt.Errorf("--hour must be between 0 and 23")
-	}
-	if minute < 0 || minute > 59 {
-		return fmt.Errorf("--minute must be between 0 and 59")
-	}
-	return nil
-}
-
-func scheduleDayName(day int) string {
-	names := []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
-	if day < 0 || day >= len(names) {
-		return strconv.Itoa(day)
-	}
-	return names[day]
-}
-
-func postingScheduleLabel(slot *api.PostingSchedule) string {
-	if slot == nil {
-		return "-"
-	}
-	if slot.Label != "" {
-		return slot.Label
-	}
-	return slot.ID
+	cmd.Flags().IntVar(&perWeek, "per-week", 0, "set the goal, from 0 to 100; 0 takes it away")
+	return cmd
 }

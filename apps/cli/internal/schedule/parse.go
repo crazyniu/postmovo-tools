@@ -1,4 +1,4 @@
-// Package schedule parses CLI schedule input in the workspace or profile timezone.
+// Package schedule reads the times people write on the command line.
 package schedule
 
 import (
@@ -8,203 +8,266 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata" // Windows has no list of zones: a workspace's zone would be unknown there
 
-	"github.com/markusmobius/go-dateparser"
+	dateparser "github.com/markusmobius/go-dateparser"
 )
 
+// Source tells how a time was written.
+type Source string
+
+const (
+	// Absolute is a date or a timestamp in digits.
+	Absolute Source = "absolute"
+	// Natural is a time in words, which can be understood in another way than meant.
+	Natural Source = "natural"
+	// Alias is a word with one fixed meaning: draft or now.
+	Alias Source = "alias"
+)
+
+// Options say when and where the words are read.
 type Options struct {
-	Now               time.Time      // when the user typed it (for "2pm")
-	DefaultLocation   *time.Location // flag or profile timezone
-	WorkspaceTimezone string         // IANA name; takes precedence over DefaultLocation if non-empty
-	AllowPast         bool           // permit times in the past (for testing/back-dating)
+	Now  time.Time
+	Zone *time.Location
 }
 
-type Result struct {
-	Time   time.Time
-	Source string // "absolute" | "natural" | "alias"
+const (
+	numericDate = `(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})`
+	clock       = `(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(am|pm|a\.m\.|p\.m\.)?`
+)
+
+var (
+	timestamp     = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})[t ](\d{2}:\d{2})(:\d{2}(?:\.\d{1,9})?)?\s?(z|[+-]\d{2}:?\d{2})$`)
+	dateFirst     = regexp.MustCompile(`^` + numericDate + `(?:(?:t|\s+at\s+|\s+)(.+))?$`)
+	comingWeekday = regexp.MustCompile(`^next\s+([a-z]+)(?:(?:\s+at)?\s+(.+))?$`)
+	clockOnly     = regexp.MustCompile(`^` + clock + `$`)
+	isoDate       = regexp.MustCompile(`\d{4}-\d{1,2}-\d{1,2}`)
+)
+
+var weekdays = map[string]time.Weekday{
+	"sunday": time.Sunday, "sun": time.Sunday, "monday": time.Monday, "mon": time.Monday,
+	"tuesday": time.Tuesday, "tue": time.Tuesday, "tues": time.Tuesday, "wednesday": time.Wednesday, "wed": time.Wednesday,
+	"thursday": time.Thursday, "thu": time.Thursday, "thur": time.Thursday, "thurs": time.Thursday,
+	"friday": time.Friday, "fri": time.Friday, "saturday": time.Saturday, "sat": time.Saturday,
 }
 
-var rfc3339 = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:?\d{2})$`)
-
-var elapsedDelay = regexp.MustCompile(`(?i)^in\s+\d+(?:[.,]\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b`)
-
-// StartOfDay returns the first instant of the requested calendar date in loc.
-func StartOfDay(day time.Time, loc *time.Location) time.Time {
-	year, month, date := day.Date()
-	start := time.Date(year, month, date, 0, 0, 0, 0, loc)
-	// When the clock skips midnight, Go can pick the previous evening.
-	if start.Format(time.DateOnly) < day.Format(time.DateOnly) {
-		_, start = start.ZoneBounds()
+// Parse reads a time. It returns nil for a draft, which has none.
+func Parse(text string, options Options) (*time.Time, Source, error) {
+	text = strings.TrimSpace(text)
+	now := options.Now.In(options.Zone)
+	words := strings.ToLower(text)
+	switch words {
+	case "", "draft":
+		return nil, Alias, nil
+	case "now":
+		next := now.Truncate(time.Minute).Add(time.Minute)
+		return &next, Alias, nil
+	case "today", "tomorrow":
+		return nil, Natural, fmt.Errorf("%q needs a time as well, for example %q", text, text+" 2pm")
 	}
-	// A backward change can give the day two midnights. If the previous
-	// second already belongs to this day, use the earlier offset.
-	before := start.Add(-time.Second)
-	if before.Day() == start.Day() {
-		_, earlier := before.Zone()
-		_, later := start.Zone()
-		start = start.Add(time.Duration(later-earlier) * time.Second)
-	}
-	return start
-}
-
-// Parse resolves schedule input in the workspace or profile time zone.
-func Parse(input string, opts Options) (Result, error) {
-	input = strings.TrimSpace(input)
-	if input == "" {
-		return Result{}, errors.New("empty schedule string")
-	}
-
-	if strings.EqualFold(input, "draft") {
-		return Result{Source: "alias"}, nil
-	}
-
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	if strings.EqualFold(input, "now") {
-		return Result{Time: now.Truncate(time.Minute).Add(time.Minute), Source: "alias"}, nil
-	}
-
-	result := func(t time.Time, source string) (Result, error) {
-		if !opts.AllowPast && !opts.Now.IsZero() && t.Before(opts.Now) {
-			return Result{}, fmt.Errorf("scheduled time %s is in the past", t.Format(time.RFC3339))
-		}
-		return Result{Time: t, Source: source}, nil
-	}
-
-	if rfc3339.MatchString(input) {
-		t, err := time.Parse(time.RFC3339, input)
-		if err != nil {
-			return Result{}, fmt.Errorf("invalid RFC3339 timestamp: %w", err)
-		}
-		return result(t, "absolute")
-	}
-
-	loc := pickLocation(opts)
-	localResult := func(wall time.Time, source string) (Result, error) {
-		year, month, day := wall.Date()
-		h, m, s := wall.Clock()
-		at := time.Date(year, month, day, h, m, s, wall.Nanosecond(), loc)
-		if at.Day() != day || at.Hour() != h || at.Minute() != m || at.Second() != s {
-			return Result{}, fmt.Errorf("%s does not exist in %s. Choose another time or give an explicit offset", wall.Format(time.DateTime), loc)
-		}
-		return result(at, source)
-	}
-
-	for _, layout := range []string{time.DateOnly, "02-01-2006", "02/01/2006"} {
-		if day, err := time.Parse(layout, input); err == nil {
-			start := StartOfDay(day, loc)
-			if start.Day() != day.Day() {
-				return Result{}, fmt.Errorf("%s does not exist in %s", input, loc)
-			}
-			return result(start, "absolute")
-		}
-	}
-	for _, layout := range []string{"2006-01-02 15:04", time.DateTime, "02-01-2006 15:04", "02/01/2006 15:04"} {
-		if wall, err := time.Parse(layout, input); err == nil {
-			return localResult(wall, "absolute")
-		}
-	}
-
-	// Resolve calendar words before applying any clock change. A fixed offset
-	// keeps the current local date and lets the parser add days without skipping one.
-	_, offset := now.In(loc).Zone()
-	clock := time.FixedZone("workspace", offset)
-	if wall, ok := parseNextWeekday(input, now, clock); ok {
-		return localResult(wall, "natural")
-	}
-
-	cfg := &dateparser.Configuration{
-		CurrentTime:         now.In(clock),
-		DefaultTimezone:     clock,
-		PreferredDateSource: dateparser.Future,
-	}
-	parsed, err := dateparser.Parse(cfg, input)
+	at, source, err := read(words, text, now)
 	if err != nil {
-		return Result{}, fmt.Errorf("could not parse %q: %w", input, err)
+		return nil, source, err
 	}
-	if lower := strings.ToLower(input); lower == "tomorrow" || lower == "today" {
-		return Result{}, fmt.Errorf("%q has no time; use something like --schedule \"%s 2pm\"", input, lower)
+	if at.Before(now) {
+		return nil, source, fmt.Errorf("%s is in the past", at.Format("Mon, 2 Jan 2006 15:04 MST"))
 	}
-
-	// The parser can copy the default zone. An explicit zone takes precedence.
-	if parsed.Time.Location().String() != clock.String() {
-		return result(parsed.Time, "natural")
-	}
-	if elapsedDelay.MatchString(input) {
-		return result(parsed.Time.In(loc), "natural")
-	}
-	return localResult(parsed.Time, "natural")
+	return &at, source, nil
 }
 
-func pickLocation(opts Options) *time.Location {
-	if opts.WorkspaceTimezone != "" {
-		if loc, err := time.LoadLocation(opts.WorkspaceTimezone); err == nil {
-			return loc
+func read(words, text string, now time.Time) (time.Time, Source, error) {
+	if match := timestamp.FindStringSubmatch(words); match != nil {
+		at, err := readTimestamp(match)
+		if err != nil {
+			err = fmt.Errorf("%q is no time of the calendar", text)
+		}
+		return at, Absolute, err
+	}
+	// With more than a time behind it, such as a zone, the date goes to the library.
+	if match := dateFirst.FindStringSubmatch(words); match != nil && (match[2] == "" || clockOnly.MatchString(match[2])) {
+		at, err := readDate(match[1], match[2], text, now.Location())
+		return at, Absolute, err
+	}
+	if match := comingWeekday.FindStringSubmatch(words); match != nil {
+		if weekday, known := weekdays[match[1]]; known {
+			ahead := (int(weekday)-int(now.Weekday())+6)%7 + 1 // 1 to 7: never today
+			at, err := onDay(wall(now).AddDate(0, 0, ahead), match[2], text, now.Location())
+			return at, Natural, err
 		}
 	}
-	if opts.DefaultLocation != nil {
-		return opts.DefaultLocation
+	at, err := readWords(text, now)
+	return at, Natural, err
+}
+
+func readTimestamp(match []string) (time.Time, error) {
+	seconds, zone := match[3], strings.ToUpper(match[4])
+	if seconds == "" {
+		seconds = ":00"
+	}
+	if zone != "Z" && !strings.Contains(zone, ":") {
+		zone = zone[:3] + ":" + zone[3:]
+	}
+	return time.Parse(time.RFC3339Nano, match[1]+"T"+match[2]+seconds+zone)
+}
+
+// readDate reads a date in digits, the day before the month unless the year
+// comes first.
+func readDate(date, clock, text string, zone *time.Location) (time.Time, error) {
+	parts := strings.FieldsFunc(date, func(r rune) bool { return r < '0' || r > '9' })
+	if len(parts[0]) == 4 {
+		parts[0], parts[2] = parts[2], parts[0]
+	}
+	day, _ := strconv.Atoi(parts[0])
+	month, _ := strconv.Atoi(parts[1])
+	year, _ := strconv.Atoi(parts[2])
+	date0 := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+	if date0.Day() != day || int(date0.Month()) != month {
+		return time.Time{}, fmt.Errorf("%q is no day of the calendar; write the year first, or the day before the month", text)
+	}
+	return onDay(date0, clock, text, zone)
+}
+
+// onDay is a time of day on the date of a wall clock, or its first moment.
+func onDay(day time.Time, clock, text string, zone *time.Location) (time.Time, error) {
+	if clock == "" {
+		return StartOfDay(day, zone)
+	}
+	match := clockOnly.FindStringSubmatch(clock)
+	if match == nil || match[2] == "" && match[4] == "" {
+		return time.Time{}, cannotRead(text)
+	}
+	hour, _ := strconv.Atoi(match[1])
+	minute, _ := strconv.Atoi("0" + match[2])
+	second, _ := strconv.Atoi("0" + match[3])
+	if half := match[4]; half != "" {
+		if hour < 1 || hour > 12 {
+			return time.Time{}, cannotRead(text)
+		}
+		hour %= 12
+		if half[0] == 'p' {
+			hour += 12
+		}
+	}
+	if hour > 23 || minute > 59 || second > 59 {
+		return time.Time{}, cannotRead(text)
+	}
+	year, month, date := day.Date()
+	return inZone(time.Date(year, month, date, hour, minute, second, 0, time.UTC), zone)
+}
+
+func cannotRead(text string) error {
+	return fmt.Errorf("the time %q cannot be read; write it like 2027-01-09 15:04, \"tomorrow 2pm\" or 2027-01-09T15:04:00Z", text)
+}
+
+// readWords gives everything else to the date library. It reckons on a wall
+// clock without a zone, because it knows nothing of clock changes.
+func readWords(text string, now time.Time) (time.Time, error) {
+	wallNow := wall(now).In(wallZone)
+	order := dateparser.DMY
+	if isoDate.MatchString(text) { // with DMY the library takes the month of such a date for the day
+		order = dateparser.YMD
+	}
+	ask := func(now time.Time, zone *time.Location) (time.Time, string, error) {
+		found, err := dateparser.Parse(&dateparser.Configuration{
+			CurrentTime: now, DefaultTimezone: zone, PreferredDateSource: dateparser.Future, DateOrder: order, ReturnTimeAsPeriod: true,
+		}, text)
+		return found.Time, fmt.Sprint(found.Period), err
+	}
+	found, period, err := ask(wallNow, wallZone)
+	if err != nil {
+		return time.Time{}, cannotRead(text)
+	}
+	if found.Location() != wallZone { // the words name a zone
+		found, _, err = ask(now, now.Location())
+		return found, err
+	}
+	// "in 3 hours" moves when the present moves, "tomorrow 2pm" does not. Hours
+	// and less are time that passes; "in 2 days" is the same time of the clock.
+	if later, _, err := ask(wallNow.Add(7*time.Minute), wallZone); err == nil && later.Sub(found) == 7*time.Minute {
+		if period == "Hour" || period == "Minute" || period == "Second" {
+			return now.Add(found.Sub(wallNow)), nil
+		}
+	}
+	if hour, minute, second := found.Clock(); hour+minute+second == 0 && period == "Day" {
+		return StartOfDay(found, now.Location())
+	}
+	return inZone(found, now.Location())
+}
+
+var wallZone = time.FixedZone("wall clock", 0)
+
+// wall is what the clock on the wall shows, as if it were in UTC.
+func wall(at time.Time) time.Time {
+	_, offset := at.Zone()
+	return at.UTC().Add(time.Duration(offset) * time.Second)
+}
+
+// inZone finds the moment when the clock of a zone shows this time, the first
+// one when it shows it twice.
+func inZone(shown time.Time, zone *time.Location) (time.Time, error) {
+	shown = shown.UTC()
+	before, after := offsetsAround(shown, zone)
+	for _, offset := range []int{max(before, after), min(before, after)} { // the larger offset is earlier
+		if at := shown.Add(-time.Duration(offset) * time.Second).In(zone); wall(at).Equal(shown) {
+			return at, nil
+		}
+	}
+	instead := shown.Add(-time.Duration(before) * time.Second).In(zone)
+	return time.Time{}, fmt.Errorf("%s does not exist in %s: the clocks jump over it. Choose another time, such as %s, or add an offset like +02:00",
+		shown.Format("2006-01-02 15:04"), zone, instead.Format("2006-01-02 15:04"))
+}
+
+// offsetsAround are the offsets of a zone a day before and after a time of its
+// clock. No zone changes twice in between.
+func offsetsAround(shown time.Time, zone *time.Location) (before, after int) {
+	_, before = shown.Add(-26 * time.Hour).In(zone).Zone()
+	_, after = shown.Add(26 * time.Hour).In(zone).Zone()
+	return before, after
+}
+
+var errNoSuchDay = errors.New("this day does not exist there: the calendar jumps over it")
+
+// StartOfDay is the first moment of a date in a zone. Where the clocks jump at
+// midnight that is later than 0:00.
+func StartOfDay(day time.Time, zone *time.Location) (time.Time, error) {
+	year, month, date := day.Date()
+	midnight := time.Date(year, month, date, 0, 0, 0, 0, time.UTC)
+	if at, err := inZone(midnight, zone); err == nil {
+		return at, nil
+	}
+	// The clocks jump from the day before to somewhere after midnight.
+	early, late := midnight.Add(-26*time.Hour), midnight.Add(26*time.Hour)
+	for late.Sub(early) > time.Second {
+		middle := early.Add(late.Sub(early) / 2).Truncate(time.Second)
+		if wall(middle.In(zone)).Before(midnight) {
+			early = middle
+		} else {
+			late = middle
+		}
+	}
+	first := late.In(zone)
+	if first.Day() != date {
+		return time.Time{}, fmt.Errorf("%s in %s: %w", midnight.Format(time.DateOnly), zone, errNoSuchDay)
+	}
+	return first, nil
+}
+
+// Location is a zone by its name, or nil for one nobody knows.
+func Location(name string) *time.Location {
+	if name = strings.TrimSpace(name); name == "" {
+		return nil
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return nil
+	}
+	return zone
+}
+
+// MustZone is a zone by its name, or the one of this computer.
+func MustZone(name string) *time.Location {
+	if zone := Location(name); zone != nil {
+		return zone
 	}
 	return time.Local
-}
-
-var nextWeekday = regexp.MustCompile(`(?i)^next\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$`)
-
-func parseNextWeekday(input string, now time.Time, loc *time.Location) (time.Time, bool) {
-	m := nextWeekday.FindStringSubmatch(input)
-	if m == nil {
-		return time.Time{}, false
-	}
-	weekdays := map[string]time.Weekday{
-		"sunday":    time.Sunday,
-		"monday":    time.Monday,
-		"tuesday":   time.Tuesday,
-		"wednesday": time.Wednesday,
-		"thursday":  time.Thursday,
-		"friday":    time.Friday,
-		"saturday":  time.Saturday,
-	}
-	hour, err := strconv.Atoi(m[2])
-	if err != nil {
-		return time.Time{}, false
-	}
-	minute := 0
-	if m[3] != "" {
-		minute, err = strconv.Atoi(m[3])
-		if err != nil {
-			return time.Time{}, false
-		}
-	}
-	ampm := strings.ToLower(m[4])
-	if ampm == "pm" && hour < 12 {
-		hour += 12
-	}
-	if ampm == "am" && hour == 12 {
-		hour = 0
-	}
-	if hour > 23 || minute > 59 {
-		return time.Time{}, false
-	}
-	base := now.In(loc)
-	want := weekdays[strings.ToLower(m[1])]
-	days := (int(want) - int(base.Weekday()) + 7) % 7
-	if days == 0 {
-		days = 7
-	}
-	day := base.AddDate(0, 0, days)
-	return time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, loc), true
-}
-
-// MustLoadLocation wraps time.LoadLocation with a sensible fallback.
-func MustLoadLocation(name string) *time.Location {
-	if name == "" {
-		return time.Local
-	}
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		return time.Local
-	}
-	return loc
 }

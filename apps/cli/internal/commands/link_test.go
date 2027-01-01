@@ -2,95 +2,40 @@ package commands
 
 import (
 	"encoding/base64"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
+	"runtime"
 	"testing"
 )
 
-func TestLinkCommandsKeepRetryIdentityAndUntouchedFields(t *testing.T) {
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
-	const link = `{"id":"l1","domain":"go.example.net","slug":"a","destination":"https://example.com/a","short_url":"https://go.example.net/a","title":"Old","campaign":"spring","status":"active","tags":["x"],"revision":4,"clicks":9,"locked":true,"expires_at":"2027-01-01T00:00:00Z"}`
-	bodies := map[string]map[string]any{}
-	failCreate := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method != http.MethodGet {
-			body := map[string]any{}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode: %v", err)
-			}
-			bodies[r.Method+" "+r.URL.Path] = body
-		}
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/workspaces":
-			_, _ = w.Write([]byte(`[{"id":"w","name":"Production"}]`))
-		case "POST /api/v1/workspaces/w/links":
-			if failCreate {
-				w.WriteHeader(http.StatusBadGateway)
-				_, _ = w.Write([]byte(`{"detail":"upstream"}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"links":[` + link + `]}`))
-		case "GET /api/v1/workspaces/w/links/report":
-			if got := r.URL.Query().Get("link_id"); got != "l1" {
-				t.Errorf("link_id = %q", got)
-			}
-			_, _ = w.Write([]byte(`{"clicks":9,"partial":false,"breakdowns":[{"dimension":"country","label":"PT","clicks":9}],"placements":[{"shared":true}],"links":[` + link + `]}`))
-		case "PATCH /api/v1/workspaces/w/links/l1":
-			_, _ = w.Write([]byte(link))
-		case "GET /api/v1/workspaces/w/links/l1/qr":
-			_, _ = w.Write([]byte(`{"data_url":"data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte(svg)) + `"}`))
-		default:
-			t.Errorf("unexpected request %s %s", r.Method, r.URL)
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer server.Close()
-	run := func(args ...string) (string, error) {
-		return executeRootCaptureStdout(t, append([]string{"--instance", server.URL, "--token", "op_cli_test", "--workspace", "Production", "--json", "link"}, args...)...)
-	}
-	must := func(args ...string) string {
-		t.Helper()
-		output, err := run(args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return output
-	}
-
-	must("create", "https://example.com/a?utm_source=x", "--title", "Launch", "--tag", "x,y", "--target", "70=https://example.com/a?b=c", "--target", "30=https://example.com/b", "--request-id", "launch")
-	want := map[string]any{"request_id": "launch", "links": []any{map[string]any{
-		"destination": "https://example.com/a?utm_source=x", "title": "Launch", "tags": []any{"x", "y"},
-		"targets": []any{map[string]any{"url": "https://example.com/a?b=c", "weight": 70.0}, map[string]any{"url": "https://example.com/b", "weight": 30.0}},
-	}}}
-	if got := bodies["POST /api/v1/workspaces/w/links"]; !reflect.DeepEqual(got, want) {
-		t.Errorf("create body = %#v", got)
-	}
-
-	failCreate = true
-	_, err := run("create", "https://example.com/a")
-	sent, _ := bodies["POST /api/v1/workspaces/w/links"]["request_id"].(string)
-	if err == nil || sent == "" || !strings.Contains(err.Error(), "--request-id "+sent) {
-		t.Errorf("a failed create must name its retry ID %q: %v", sent, err)
-	}
-
-	must("update", "l1", "--status", "paused", "--title", "")
-	want = map[string]any{"destination": "https://example.com/a", "campaign": "spring", "tags": []any{"x"}, "expires_at": "2027-01-01T00:00:00Z", "revision": 4.0, "status": "paused"}
-	if got := bodies["PATCH /api/v1/workspaces/w/links/l1"]; !reflect.DeepEqual(got, want) {
-		t.Errorf("update body = %#v", got)
-	}
-
+func TestAQRCodeIsAPictureOthersCanOpen(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"GET /workspaces/ws-1/links/link-1/qr": `{"data_url":"data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte("<svg/>")) + `"}`})
 	path := filepath.Join(t.TempDir(), "code.svg")
-	must("qr", "l1", "--format", "svg", "--output", path)
-	if saved, err := os.ReadFile(path); err != nil || string(saved) != svg {
-		t.Errorf("saved QR = %q, %v", saved, err)
+	server.mustRefuse(t, "--output", "link", "qr", "link-1")
+	server.mustRun(t, "link", "qr", "link-1", "--format", "svg", "-o", path)
+	picture, err := os.ReadFile(path)
+	if err != nil || string(picture) != "<svg/>" {
+		t.Errorf("picture = %q, %v", picture, err)
 	}
-	if output := must("report", "--link-id", "l1", "--days", "7"); !strings.Contains(output, `"shared": true`) {
-		t.Errorf("JSON report dropped placements: %s", output)
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0o044 != 0o044 {
+		t.Errorf("rights = %v, %v", info.Mode(), err)
+	}
+}
+
+func TestChangingALinkKeepsTheRest(t *testing.T) {
+	server := newCommandServer(t, map[string]string{
+		"GET /workspaces/ws-1/links/report":   `{"links":[{"id":"link-1","revision":3,"destination":"https://example.org","title":"Sale","campaign":"spring","tags":["a"],"status":"active","targets":[{"url":"https://example.org/b","weight":2}]}]}`,
+		"PATCH /workspaces/ws-1/links/link-1": `{"id":"link-1"}`,
+	})
+	server.mustRun(t, "link", "update", "link-1", "--title", "Big sale", "--target", "3=https://example.org/?a=b")
+	body := server.writes[0].body
+	for field, want := range map[string]any{"revision": 3.0, "destination": "https://example.org", "title": "Big sale", "campaign": "spring"} {
+		if body[field] != want {
+			t.Errorf("%s = %v, want %v", field, body[field], want)
+		}
+	}
+	target := body["targets"].([]any)[0].(map[string]any)
+	if target["url"] != "https://example.org/?a=b" || target["weight"] != 3.0 {
+		t.Errorf("target = %v", target)
 	}
 }

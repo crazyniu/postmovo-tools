@@ -13,16 +13,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
-func newAnalyticsCmd() *cobra.Command {
+func analyticsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "analytics",
 		Short: "Read post and channel numbers, and export them",
 		Long:  "Read the numbers PostMovo has collected from each network. A number a network does not report stays empty; it never counts as zero.",
 	}
-	cmd.AddCommand(newAnalyticsOverviewCmd(), newAnalyticsPostCmd(), newAnalyticsRepliesCmd(), newAnalyticsAudienceCmd(), newAnalyticsExportCmd(), newAnalyticsRefreshCmd())
+	cmd.AddCommand(analyticsOverviewCommand(), analyticsPostCommand(), analyticsRepliesCommand(), analyticsAudienceCommand(), analyticsExportCommand(), analyticsRefreshCommand())
 	return cmd
 }
 
@@ -53,14 +53,14 @@ func (r *analyticsRange) query(cmd *cobra.Command, client *api.Client, workspace
 	} else {
 		query.Set("days", strconv.Itoa(r.days))
 	}
-	accountIDs, _, err := resolveAccounts(cmd, client, workspaceID, splitCSV(r.accounts))
+	accountIDs, _, err := channelsNamed(cmd, client, workspaceID, commaParts(r.accounts))
 	if err != nil {
 		return nil, err
 	}
 	if len(accountIDs) > 0 {
 		query.Set("account_ids", strings.Join(accountIDs, ","))
 	}
-	tagIDs, err := resolveTags(cmd, client, workspaceID, splitCSV(r.tags))
+	tagIDs, err := resolveTags(cmd, client, workspaceID, commaParts(r.tags))
 	if err != nil {
 		return nil, err
 	}
@@ -118,14 +118,14 @@ type analyticsOverview struct {
 	LastSyncedAt          string `json:"last_synced_at"`
 }
 
-func newAnalyticsOverviewCmd() *cobra.Command {
+func analyticsOverviewCommand() *cobra.Command {
 	var filters analyticsRange
 	var sort, cursor string
 	var limit int
 	cmd := &cobra.Command{
 		Use: "overview", Short: "Read totals, channels and the best posts of a period", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -143,12 +143,12 @@ func newAnalyticsOverviewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p := printerFrom(cfg)
+			p := writerOf(cfg)
 			if cfg.AsJSON {
-				return p.PrintJSON(raw)
+				return p.JSON(raw)
 			}
 			summary := report.Summary
-			p.Table([]string{"POSTS", "VIEWS", "IMPRESSIONS", "REACH", "ENGAGEMENT", "SHARES", "FOLLOWERS"}, [][]string{{
+			p.Rows([]string{"POSTS", "VIEWS", "IMPRESSIONS", "REACH", "ENGAGEMENT", "SHARES", "FOLLOWERS"}, [][]string{{
 				strconv.Itoa(summary.Published), summary.Views.String(), summary.Impressions.String(), summary.Reach.String(),
 				summary.Engagement.String(), summary.Shares.String(), summary.Followers.String(),
 			}})
@@ -158,21 +158,21 @@ func newAnalyticsOverviewCmd() *cobra.Command {
 				if row.Followers != nil {
 					followers = strconv.FormatInt(*row.Followers, 10)
 				}
-				channels[i] = []string{row.Platform, emptyDash(row.Username), strconv.Itoa(row.Published), row.Visibility.String(), row.Engagement.String(), followers, row.Status}
+				channels[i] = []string{row.Platform, orDash(row.Username), strconv.Itoa(row.Published), row.Visibility.String(), row.Engagement.String(), followers, row.Status}
 			}
-			p.Printf("")
-			p.Table([]string{"CHANNEL", "USERNAME", "POSTS", "SEEN", "ENGAGEMENT", "FOLLOWERS", "STATUS"}, channels)
+			p.Line("")
+			p.Rows([]string{"CHANNEL", "USERNAME", "POSTS", "SEEN", "ENGAGEMENT", "FOLLOWERS", "STATUS"}, channels)
 			posts := make([][]string, len(report.Publications))
 			for i, row := range report.Publications {
 				engagement := measuredValue{Value: row.Engagement, Measured: row.EngagementMeasured}
-				posts[i] = []string{row.PublicationID, row.PublishedAt, row.Visibility.String(), engagement.String(), preview(cmp.Or(row.Title, row.Excerpt), 60)}
+				posts[i] = []string{row.PublicationID, row.PublishedAt, row.Visibility.String(), engagement.String(), shortText(cmp.Or(row.Title, row.Excerpt), 60)}
 			}
-			p.Printf("")
-			p.Table([]string{"POST", "PUBLISHED", "SEEN", "ENGAGEMENT", "TEXT"}, posts)
+			p.Line("")
+			p.Rows([]string{"POST", "PUBLISHED", "SEEN", "ENGAGEMENT", "TEXT"}, posts)
 			if report.PublicationNextCursor != "" {
-				p.Printf("%d posts in all. Next page: --cursor %s", report.PublicationTotal, report.PublicationNextCursor)
+				p.Line("%d posts in all. Next page: --cursor %s", report.PublicationTotal, report.PublicationNextCursor)
 			}
-			p.Printf("Collected: %s", emptyDash(report.LastSyncedAt))
+			p.Line("Collected: %s", orDash(report.LastSyncedAt))
 			return nil
 		},
 	}
@@ -184,11 +184,11 @@ func newAnalyticsOverviewCmd() *cobra.Command {
 	return cmd
 }
 
-func newAnalyticsPostCmd() *cobra.Command {
+func analyticsPostCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "post <post-id>", Short: "Read one post's numbers on each channel", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -205,22 +205,22 @@ func newAnalyticsPostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p := printerFrom(cfg)
+			p := writerOf(cfg)
 			if cfg.AsJSON {
-				return p.PrintJSON(raw)
+				return p.JSON(raw)
 			}
 			rows := [][]string{}
 			for _, variant := range post.Renditions {
 				if len(variant.Metrics) == 0 {
-					rows = append(rows, []string{variant.Platform, emptyDash(variant.Username), "-", cmp.Or(variant.ErrorMessage, "nothing collected yet"), emptyDash(variant.LastSyncedAt)})
+					rows = append(rows, []string{variant.Platform, orDash(variant.Username), "-", cmp.Or(variant.ErrorMessage, "nothing collected yet"), orDash(variant.LastSyncedAt)})
 				}
 				for _, metric := range slices.Sorted(maps.Keys(variant.Metrics)) {
-					rows = append(rows, []string{variant.Platform, emptyDash(variant.Username), metric, strconv.FormatFloat(variant.Metrics[metric], 'f', -1, 64), emptyDash(variant.LastSyncedAt)})
+					rows = append(rows, []string{variant.Platform, orDash(variant.Username), metric, strconv.FormatFloat(variant.Metrics[metric], 'f', -1, 64), orDash(variant.LastSyncedAt)})
 				}
 			}
-			p.Table([]string{"CHANNEL", "USERNAME", "METRIC", "VALUE", "COLLECTED"}, rows)
+			p.Rows([]string{"CHANNEL", "USERNAME", "METRIC", "VALUE", "COLLECTED"}, rows)
 			if post.Refreshing {
-				p.Printf("New numbers are being collected.")
+				p.Line("New numbers are being collected.")
 			}
 			return nil
 		},
@@ -242,12 +242,12 @@ func (n replyNumbers) row(name string) []string {
 	return []string{name, strconv.Itoa(n.Received), strconv.Itoa(n.Answered), strconv.Itoa(n.Replied), median}
 }
 
-func newAnalyticsRepliesCmd() *cobra.Command {
+func analyticsRepliesCommand() *cobra.Command {
 	var filters analyticsRange
 	cmd := &cobra.Command{
 		Use: "replies", Short: "Read how many comments came in and how fast they were answered", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -269,14 +269,14 @@ func newAnalyticsRepliesCmd() *cobra.Command {
 			for _, platform := range report.Platforms {
 				rows = append(rows, platform.row(platform.Platform))
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"CHANNEL", "RECEIVED", "ANSWERED", "REPLIES SENT", "MEDIAN TIME"}, rows)
+			return writerOf(cfg).ResultRows(raw, []string{"CHANNEL", "RECEIVED", "ANSWERED", "REPLIES SENT", "MEDIAN TIME"}, rows)
 		},
 	}
 	filters.register(cmd, false)
 	return cmd
 }
 
-func newAnalyticsExportCmd() *cobra.Command {
+func analyticsExportCommand() *cobra.Command {
 	var filters analyticsRange
 	var format, path, groupBy, dataset, metrics, platforms, timezone string
 	cmd := &cobra.Command{
@@ -286,7 +286,7 @@ func newAnalyticsExportCmd() *cobra.Command {
 			if path == "" && format == "xlsx" {
 				return fmt.Errorf("--output is required for xlsx")
 			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -310,7 +310,7 @@ func newAnalyticsExportCmd() *cobra.Command {
 			if err := os.WriteFile(path, file, 0o600); err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(map[string]any{"path": path, "format": format, "size": len(file)}, "Saved %s", path)
+			return writerOf(cfg).Done(map[string]any{"path": path, "format": format, "size": len(file)}, "Saved %s", path)
 		},
 	}
 	filters.register(cmd, true)
@@ -324,12 +324,12 @@ func newAnalyticsExportCmd() *cobra.Command {
 	return cmd
 }
 
-func newAnalyticsRefreshCmd() *cobra.Command {
+func analyticsRefreshCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "refresh [post-id]", Short: "Ask the networks for new numbers", Args: cobra.MaximumNArgs(1),
 		Long: "Ask the networks for new numbers of the workspace, or of one post. They arrive over the next minutes. Networks asked in the last minutes are left out.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -343,17 +343,17 @@ func newAnalyticsRefreshCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(raw, "%s", result.Message)
+			return writerOf(cfg).Done(raw, "%s", result.Message)
 		},
 	}
 }
 
-func newAnalyticsAudienceCmd() *cobra.Command {
+func analyticsAudienceCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "audience <account>", Short: "Show who follows an Instagram or Threads account", Args: cobra.ExactArgs(1),
 		Long: "Show the age, gender, country and city of the followers of an Instagram or Threads account. The network gives no numbers below 100 followers.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -375,7 +375,7 @@ func newAnalyticsAudienceCmd() *cobra.Command {
 				return err
 			}
 			if len(audience.Breakdowns) == 0 {
-				return printerFrom(cfg).Resultf(raw, "The network gives no audience numbers for %s. It needs at least 100 followers.", args[0])
+				return writerOf(cfg).Done(raw, "The network gives no audience numbers for %s. It needs at least 100 followers.", args[0])
 			}
 			rows := [][]string{}
 			for _, breakdown := range audience.Breakdowns {
@@ -383,7 +383,7 @@ func newAnalyticsAudienceCmd() *cobra.Command {
 					rows = append(rows, []string{breakdown.By, share.Value, strconv.FormatInt(share.Followers, 10), strconv.FormatFloat(share.Percent, 'f', 1, 64) + "%"})
 				}
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"BY", "VALUE", "FOLLOWERS", "SHARE"}, rows)
+			return writerOf(cfg).ResultRows(raw, []string{"BY", "VALUE", "FOLLOWERS", "SHARE"}, rows)
 		},
 	}
 }

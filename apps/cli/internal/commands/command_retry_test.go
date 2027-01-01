@@ -9,7 +9,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 func TestCLIErrorOnlyRecommendsSafeCommandRetry(t *testing.T) {
@@ -44,12 +44,12 @@ func TestCLIErrorOnlyRecommendsSafeCommandRetry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer read.Close()
-			defer func() { os.Args, os.Stderr = oldArgs, oldErr; write.Close() }()
+			defer func() { _ = read.Close() }()
+			defer func() { os.Args, os.Stderr = oldArgs, oldErr; _ = write.Close() }()
 			os.Args = append([]string{"postmovo", "--json", "--instance", server.URL, "--token", "op_cli_test", "--workspace", "Production"}, tc.args...)
 			os.Stderr = write
 			code := Main("test")
-			write.Close()
+			_ = write.Close()
 			data, err := io.ReadAll(read)
 			if err != nil {
 				t.Fatal(err)

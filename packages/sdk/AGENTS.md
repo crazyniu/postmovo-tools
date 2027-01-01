@@ -1,68 +1,16 @@
-# @postmovo/sdk: rules for coding agents
+# Rules for programs that use @postmovo/sdk
 
-TypeScript client for the PostMovo API. Node 20+, Bun, or Cloudflare Workers. No runtime dependencies.
+What an agent has to know before it writes code with this package. Examples: [README](./README.md).
 
-## Install and auth
-
-```sh
-npm install @postmovo/sdk
-```
-
-```ts
-import { PostMovo } from "@postmovo/sdk";
-
-const postmovo = new PostMovo({
-  token: process.env.POSTMOVO_TOKEN,
-  workspaceId: process.env.POSTMOVO_WORKSPACE_ID,
-});
-```
-
-- Environment fallbacks: `POSTMOVO_TOKEN`, `POSTMOVO_WORKSPACE_ID` (then `POSTMOVO_WORKSPACE`), `POSTMOVO_URL` (then `POSTMOVO_INSTANCE`).
-- Default origin is `https://api.postmovo.com`. For self-hosting set `baseUrl` to the origin, without `/api/v1`.
-- Never hardcode or log the token. The SDK refuses HTTP origins unless `allowInsecureHttp: true`.
-- `postmovo.workspaceId()` returns the default workspace or throws `missing_config`.
-- Find IDs with `postmovo.workspaces.list()` and `postmovo.accounts.list(workspaceId)`.
-
-## Publish flow
-
-Create, validate, publish or schedule, then wait. Creating never publishes.
-
-```ts
-const draft = await postmovo.posts.create({
-  workspace_id: postmovo.workspaceId(),
-  title: "Launch day",
-  content_profile: "short_text",
-  source_text: "We just shipped the new import flow.",
-  social_account_ids: ["acc_linkedin"],
-});
-await postmovo.posts.validate(draft.id, { throwOnInvalid: true });
-const action = await postmovo.posts.publishNow(draft.id, draft.revision);
-if (action.job_id) await postmovo.jobs.wait(action.job_id);
-const post = await postmovo.posts.wait(draft.id);
-```
-
-- To publish later, set `scheduled_at` on `create` or `update`, then call `posts.schedule(id, revision)`. A scheduled job stays pending until its time, so do not `jobs.wait` for it in a short-lived process.
-- Media: `postmovo.media.upload({ workspaceId, file, filename, mimeType, altText })`, then pass `media: [{ media_id: asset.id }]` to `create`.
-- Per-account changes: `posts.upsertVariants(id, revision, variants)` replaces the whole destination set, so send every variant to keep. Read `accounts.destinationOptions(accountId)` before writing provider `settings`.
-- `posts.retryFailed(id)` retries only failed variants. Never call `publishNow` again to retry.
-
-## Revisions, retries, errors
-
-- `publishNow`, `schedule`, `cancel`, and `remove` take the `revision` you last read. A stale value throws `conflict`: re-read the post, reconcile, then retry.
-- The SDK retries one failed `GET` (429 or 5xx). It never retries a write. If a write response is lost, read the post first and write again only if the change is missing.
-- `jobs.wait` throws `operation_failed` if the job fails, and `timeout` if it runs too long. It never reruns the action.
-- A finished job does not mean every network published. Use `summarizePost(post)`: status is `complete`, `partial`, or `pending`. An outcome of `unknown` needs a read of the post or the network before any retry.
-- Catch `PostMovoError` and switch on `error.code` and `error.disposition` (`never`, `after-delay`, `after-reconnect`, `reconcile-first`). Wait `retryAfterMs` on `rate_limited`. `reconcile-first` means the request may have run.
-- Inbox actions: reuse the same `client_operation_id` when resending an interrupted action, or a reply can post twice.
-- Tracked links: `links.create(workspaceId, requestId, links)` returns the first result when you repeat the same `requestId` and links. Creating a link never changes a post, so put `short_url` in the text yourself. `links.update` replaces every editable field.
-- Store the post ID and `job_id` in your job output so a rerun checks instead of creating again.
-
-## Read more
-
-- Exported types, errors, and helpers carry JSDoc in `dist/*.d.ts`.
-- Index for agents: https://postmovo.com/docs/llms.txt
-- Markdown pages (append `.md`):
-  - https://postmovo.com/docs/automate/sdk/index.md
-  - https://postmovo.com/docs/automate/sdk/posts.md
-  - https://postmovo.com/docs/automate/sdk/resources.md (every method and type)
-  - https://postmovo.com/docs/automate/sdk/reliability.md
+- **Creating never publishes.** `posts.create` saves a draft. Only `posts.schedule` and `posts.publishNow` send something out. Call them only when a person has asked for that.
+- **Pass on the revision you read last.** `update`, `schedule`, `publishNow`, `cancel`, `remove`, `upsertVariants` and `deleteVariant` need it, and every change raises it. After a `conflict` read the post again and look at what changed; never raise the number yourself.
+- **Check first.** `posts.validate` tells what a network would refuse. With `throwOnInvalid` it ends in a `validation` error.
+- **Only a `GET` is repeated by itself.** After a lost answer to anything else (`network`, `timeout`, `server`), find out what happened before you send it again: `posts.get`, `posts.list`, `posts.events`.
+- **Repeat with the same name.** `links.create` takes a `requestId` and `inbox.act` a `client_operation_id`. Make it once, keep it, and use it again for the same request.
+- **Never publish again to repair a failure.** `posts.retryFailed` sends only where it failed, `posts.retryVariant` for one channel. An outcome with the state `unknown` is not a failure: wait.
+- **A finished job is not a published post.** Read the post and use `summarizePost`; each channel has its own result.
+- **`upsertVariants` replaces all variants.** Send every one that shall stay. `links.update` clears what you leave out.
+- **Follow `disposition`, not the message.** `never`: stop. `after-delay`: wait, `retryAfterMs` if it is there. `after-reconnect`: a person has to act. `reconcile-first`: read the state first.
+- **Unknown words may come.** New networks and states can appear in `platform` and `status`; do not throw because of one.
+- **Keep the key out of code, logs and browsers.** It is sent only to the address of the client. `allowInsecureHttp` is for a server in one's own network.
+- **Test with `MockPostMovo`** from `@postmovo/sdk/testing`, never with real channels.

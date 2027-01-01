@@ -41,7 +41,7 @@ func TestRawAPIAllReadsOffsetOnlyFeedsWithoutExplicitOffset(t *testing.T) {
 	run := func(flags ...string) []map[string]string {
 		t.Helper()
 		args := append([]string{"--instance", server.URL, "--token", "op_cli_test", "api", "GET", "/feeds/items", "-q", "workspace_id=ws-1", "-q", "feed_id=feed-1"}, flags...)
-		output, err := executeRootCaptureStdout(t, args...)
+		output, err := runForOutput(t, args...)
 		if err != nil {
 			t.Fatal(err)
 		}

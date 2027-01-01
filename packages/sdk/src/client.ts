@@ -1,388 +1,326 @@
-import {
-  PostMovoError,
-  errorMessageFromBody,
-  inferCode,
-  retryAfterMsFromHeaders,
-} from "./errors.js";
+import { PostMovoError } from "./errors.js";
 import { SDK_VERSION } from "./version.js";
 
-/**
- * Connection options shared by the client. See {@link https://postmovo.com/docs/automate/sdk#configure-the-client}.
- */
+const DEFAULT_ORIGIN = "https://api.postmovo.com";
+const API_ROOT = "/api/v1";
+const DEFAULT_TIMEOUT_MS = 60_000;
+const UPLOAD_BYTES_PER_MS = 32;
+const REPEAT_AFTER_MS = 400;
+const LONGEST_RETRY_AFTER_MS = 60_000;
+const EXCERPT_LENGTH = 300;
+
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
 export interface PostMovoClientOptions {
-  /**
-   * Origin of the API, without a path. Defaults to `POSTMOVO_URL`, then `POSTMOVO_INSTANCE`, then `https://api.postmovo.com`.
-   */
-  baseUrl?: string;
-  /** Developer token. Defaults to `POSTMOVO_TOKEN`. */
-  token?: string;
-  /** Per-request timeout in milliseconds. Default 60000. */
-  timeoutMs?: number;
-  /** Custom `fetch` implementation. Defaults to the global one. */
-  fetch?: typeof fetch;
-  /**
-   * Allow the bearer token over cleartext HTTP, for self-hosted instances on a trusted network. Default `false`.
-   */
-  allowInsecureHttp?: boolean;
+  /** Origin of the server, without `/api/v1`. Else `POSTMOVO_URL`, `POSTMOVO_INSTANCE`, ours. */
+  baseUrl?: string | undefined;
+  /** API key. Else `POSTMOVO_TOKEN`. */
+  token?: string | undefined;
+  /** Time limit of one request, its answer included. 60,000 when left out. */
+  timeoutMs?: number | undefined;
+  /** Takes the place of the global `fetch`. */
+  fetch?: Fetch | undefined;
+  /** Lets the token and files travel over plain http, as on a server at home. */
+  allowInsecureHttp?: boolean | undefined;
 }
 
-/** Query parameter value. `undefined`, `null`, and empty strings are omitted from the URL. */
-export type QueryValue = string | number | boolean | undefined | null;
-
-interface RequestOptions {
-  method?: string;
-  path?: string;
-  url?: string;
-  query?: Record<string, QueryValue>;
-  body?: unknown;
-  headers?: Record<string, string>;
-  // Storage upload targets may live on another host; those requests must not
-  // carry the API bearer token.
-  auth?: boolean;
-  rawBody?: BodyInit;
-  contentType?: string;
+export interface RequestOptions {
+  /** Values that are undefined, null or empty are left out. */
+  query?: object | undefined;
+  headers?: Record<string, string> | undefined;
+  /** `false` sends no token. */
+  auth?: boolean | undefined;
+  signal?: AbortSignal | undefined;
 }
 
-function env(name: string): string | undefined {
-  try {
-    const value = globalThis.process?.env?.[name];
-    return value && value.length > 0 ? value : undefined;
-  } catch {
-    return undefined;
-  }
+export interface PutBytesOptions {
+  method?: string | undefined;
+  headers?: Record<string, string> | undefined;
+  mimeType?: string | undefined;
+  /** Left out, only an address of our own API gets the token. */
+  auth?: boolean | undefined;
+  signal?: AbortSignal | undefined;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export interface HttpAnswer<T> {
+  status: number;
+  headers: Headers;
+  body: T;
 }
 
-function byteSize(body: Uint8Array | ArrayBuffer | Blob): number {
-  if (body instanceof Blob) return body.size;
-  if (body instanceof Uint8Array) return body.byteLength;
-  return body.byteLength;
+export type FileBody = Uint8Array | ArrayBuffer | Blob;
+
+interface Call {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body?: string | FileBody | undefined;
+  timeoutMs: number;
+  signal?: AbortSignal | undefined;
 }
 
-/**
- * Low-level authenticated HTTP client behind every resource. Prefer {@link PostMovo}.
- * Only retries one failed GET (429 or 5xx); writes are never retried.
- * @see {@link https://postmovo.com/docs/automate/sdk/reliability}
- */
+/** Speaks HTTP with one PostMovo server. The token never leaves the server's origin. */
 export class HttpClient {
   readonly baseUrl: string;
-  private readonly token: string | undefined;
-  private readonly fetchImpl: typeof fetch;
-  private readonly timeoutMs: number;
+  readonly #origin: string;
+  readonly #token: string | undefined;
+  readonly #timeoutMs: number;
+  readonly #fetch: Fetch;
+  readonly #allowInsecureHttp: boolean;
 
-  private readonly allowInsecureHttp: boolean;
-
-  /**
-   * @param options Connection options. Missing values fall back to the `POSTMOVO_*` environment variables.
-   */
   constructor(options: PostMovoClientOptions = {}) {
-    const baseUrl =
-      options.baseUrl ??
-      env("POSTMOVO_URL") ??
-      env("POSTMOVO_INSTANCE") ??
-      "https://api.postmovo.com";
-    this.baseUrl = baseUrl.replace(/\/$/, "");
-    this.token = options.token ?? env("POSTMOVO_TOKEN");
-    this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
-    this.timeoutMs = options.timeoutMs ?? 60_000;
-    this.allowInsecureHttp = options.allowInsecureHttp ?? false;
+    const base = options.baseUrl || fromEnvironment("POSTMOVO_URL", "POSTMOVO_INSTANCE");
+    this.baseUrl = (base || DEFAULT_ORIGIN).trim().replace(/\/+$/, "");
+    this.#origin = originOf(this.baseUrl);
+    this.#token = options.token || fromEnvironment("POSTMOVO_TOKEN");
+    this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const { fetch } = options;
+    // Workers refuse a fetch that is called as somebody's method.
+    this.#fetch = (url, init) => (fetch ?? globalThis.fetch)(url, init);
+    this.#allowInsecureHttp = options.allowInsecureHttp ?? false;
   }
 
-  /**
-   * Returns the configured token.
-   * @throws PostMovoError with code `missing_config` when no token is set.
-   */
+  /** The number of bytes in a file. */
+  static sizeOf(body: FileBody): number {
+    return body instanceof Blob ? body.size : body.byteLength;
+  }
+
   requireToken(): string {
-    if (!this.token) {
-      throw new PostMovoError(
-        "Missing API token. Pass token or set POSTMOVO_TOKEN (mint one under API tokens in PostMovo).",
-        { code: "missing_config" },
-      );
-    }
-    return this.token;
+    if (this.#token) return this.#token;
+    throw new PostMovoError("Set `token` or POSTMOVO_TOKEN to an API key of PostMovo.", {
+      code: "missing_config",
+    });
   }
 
-  /**
-   * Sends an authenticated GET to `path` and returns the parsed JSON body.
-   * @throws PostMovoError on a non-2xx response, timeout, or network failure.
-   */
-  get(path: string, options: Omit<RequestOptions, "method" | "path"> = {}): Promise<unknown> {
-    return this.request({ ...options, method: "GET", path });
-  }
-
-  /**
-   * Sends an authenticated POST with a JSON body and returns the parsed JSON response.
-   * @throws PostMovoError on a non-2xx response, timeout, or network failure.
-   */
-  post(
-    path: string,
-    body: unknown,
-    options: Omit<RequestOptions, "method" | "path" | "body"> = {},
-  ): Promise<unknown> {
-    return this.request({ ...options, method: "POST", path, body });
-  }
-
-  /**
-   * Sends an authenticated POST with a JSON body and returns the status, headers and parsed JSON of a 2xx response, for endpoints whose success status carries meaning.
-   * @throws PostMovoError on a non-2xx response, timeout, or network failure.
-   */
-  async postForResponse(
-    path: string,
-    body: unknown,
-  ): Promise<{ status: number; headers: Headers; body: unknown }> {
-    const { response, parsed } = await this.send({ method: "POST", path, body });
-    return { status: response.status, headers: response.headers, body: parsed };
-  }
-
-  /**
-   * Sends an authenticated PUT with a JSON body and returns the parsed JSON response.
-   * @throws PostMovoError on a non-2xx response, timeout, or network failure.
-   */
-  put(
-    path: string,
-    body: unknown,
-    options: Omit<RequestOptions, "method" | "path" | "body"> = {},
-  ): Promise<unknown> {
-    return this.request({ ...options, method: "PUT", path, body });
-  }
-
-  /**
-   * Sends an authenticated PATCH with a JSON body and returns the parsed JSON response.
-   * @throws PostMovoError on a non-2xx response, timeout, or network failure.
-   */
-  patch(
-    path: string,
-    body: unknown,
-    options: Omit<RequestOptions, "method" | "path" | "body"> = {},
-  ): Promise<unknown> {
-    return this.request({ ...options, method: "PATCH", path, body });
-  }
-
-  /**
-   * Sends an authenticated DELETE and returns the parsed JSON response, or `null` for an empty body.
-   * @throws PostMovoError on a non-2xx response, timeout, or network failure.
-   */
-  delete(path: string, options: Omit<RequestOptions, "method" | "path"> = {}): Promise<unknown> {
-    return this.request({ ...options, method: "DELETE", path });
-  }
-
-  /** Builds an absolute URL from `path` and `query`, skipping empty query values. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): string {
-    const url = new URL(path.startsWith("http") ? path : `${this.baseUrl}${path}`);
-    if (query) {
-      for (const [key, value] of Object.entries(query)) {
-        if (value === undefined || value === null || value === "") continue;
-        url.searchParams.set(key, String(value));
+  /** The address of a path below `/api/v1`. An absolute address stays as it is. */
+  buildUrl(path: string, query?: object): string {
+    const url = new URL(isAbsolute(path) ? path : `${this.baseUrl}${belowRoot(path)}`);
+    for (const [name, value] of Object.entries(query ?? {})) {
+      if (value !== undefined && value !== null && value !== "") {
+        url.searchParams.set(name, String(value));
       }
     }
     return url.toString();
   }
 
-  // Origin of the configured API. Bearer credentials are only ever sent to
-  // this origin; anything else fails closed before the token leaves.
-  private apiOrigin(): string {
-    return new URL(this.baseUrl).origin;
+  /** Whether an address belongs to this server. */
+  owns(path: string): boolean {
+    return URL.canParse(path, this.baseUrl) && new URL(this.buildUrl(path)).origin === this.#origin;
   }
 
-  // requireSameOrigin keeps server-provided URLs honest: a completion or API
-  // target on another origin never receives this client's bearer token.
-  private requireSameOrigin(url: string): void {
-    if (new URL(url).origin !== this.apiOrigin()) {
-      throw new PostMovoError(
-        `Refusing to send credentials to ${new URL(url).origin}: outside the configured API origin.`,
-        { code: "missing_config" },
-      );
-    }
-  }
-
-  // requireSecureTarget rejects cleartext HTTP for credentialed requests
-  // unless the caller opted in. Self-hosted HTTP origins stay possible, but
-  // never by accident.
-  private requireSecureTarget(url: string): void {
-    const target = new URL(url);
-    if (target.protocol === "http:" && !this.allowInsecureHttp) {
-      throw new PostMovoError(
-        `Refusing to send credentials over cleartext HTTP to ${target.host}. ` +
-          `Use an HTTPS origin or pass allowInsecureHttp for self-hosted HTTP.`,
-        { code: "missing_config" },
-      );
-    }
-  }
-
-  /**
-   * Uploads raw bytes to a storage target. The bearer token is only sent when `auth` is true and the target is on the API origin.
-   * @throws PostMovoError with code `missing_config` for cleartext HTTP without `allowInsecureHttp`, or a cross-origin credentialed target; `network`, `timeout`, or a status-derived code when the upload fails.
-   */
-  async putBytes(
-    url: string,
-    body: Uint8Array | ArrayBuffer | Blob,
-    options: {
-      method?: string;
-      headers?: Record<string, string>;
-      mimeType?: string;
-      auth?: boolean;
-      /** Aborts the transfer. The abort reason is rethrown as-is. */
-      signal?: AbortSignal;
-    } = {},
-  ): Promise<void> {
-    // Absolute storage targets are validated even without credentials: an
-    // http: presigned URL would otherwise carry user bytes over cleartext.
-    if (url.startsWith("http")) this.requireSecureTarget(url);
-    const headers: Record<string, string> = { ...(options.headers ?? {}) };
-    if (options.auth) {
-      this.requireSameOrigin(url);
-      this.requireSecureTarget(url);
-      headers["Authorization"] = `Bearer ${this.requireToken()}`;
-    }
-    if (options.mimeType && !headers["Content-Type"]) headers["Content-Type"] = options.mimeType;
-    let response: Response;
-    let responseText: string;
+  async get<T = unknown>(path: string, options?: RequestOptions): Promise<T> {
+    const call = this.#jsonCall("GET", path, undefined, options);
     try {
-      ({ response, text: responseText } = await this.fetchWithTimeout(
-        url,
-        {
-          method: options.method ?? "PUT",
-          headers,
-          body: body as BodyInit,
-        },
-        async (response) => ({ response, text: response.ok ? "" : await response.text() }),
-        options.signal,
-      ));
+      return (await this.#send<T>(call)).body;
     } catch (error) {
-      if (options.signal?.aborted) throw options.signal.reason ?? error;
-      if (error instanceof PostMovoError) throw error;
-      throw new PostMovoError(`Upload failed: ${messageOf(error)}`, {
-        code: "network",
-        details: { cause: String(error) },
-      });
-    }
-    if (!response.ok) {
-      throw new PostMovoError(
-        `Upload failed with HTTP ${response.status}${responseText ? `: ${responseText.slice(0, 200)}` : ""}`,
-        { status: response.status, code: inferCode(response.status, responseText) },
-      );
+      if (!(error instanceof PostMovoError) || !isBusy(error.status)) throw error;
+      await pause(error.retryAfterMs ?? REPEAT_AFTER_MS, options?.signal);
+      return (await this.#send<T>(call)).body;
     }
   }
 
-  /** Returns the byte size of an upload body. */
-  static sizeOf(body: Uint8Array | ArrayBuffer | Blob): number {
-    return byteSize(body);
+  async post<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    return (await this.#send<T>(this.#jsonCall("POST", path, body, options))).body;
   }
 
-  private async request(options: RequestOptions): Promise<unknown> {
-    return (await this.send(options)).parsed;
+  async put<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    return (await this.#send<T>(this.#jsonCall("PUT", path, body, options))).body;
   }
 
-  private async send(
-    options: RequestOptions,
-    attempt = 0,
-  ): Promise<{ response: Response; parsed: unknown }> {
-    const method = options.method ?? "GET";
-    const url = options.url ?? this.buildUrl(options.path ?? "/", options.query);
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      "User-Agent": `postmovo-sdk/${SDK_VERSION}`,
-      ...(options.headers ?? {}),
+  async patch<T = unknown>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    return (await this.#send<T>(this.#jsonCall("PATCH", path, body, options))).body;
+  }
+
+  async delete<T = unknown>(path: string, options?: RequestOptions): Promise<T> {
+    return (await this.#send<T>(this.#jsonCall("DELETE", path, undefined, options))).body;
+  }
+
+  /** Like `post`, for answers whose status or headers matter. */
+  async postForResponse<T = unknown>(
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<HttpAnswer<T>> {
+    return this.#send<T>(this.#jsonCall("POST", path, body, options));
+  }
+
+  /** Sends a file, to our API or to the storage address it named. */
+  async putBytes(url: string, body: FileBody, options: PutBytesOptions = {}): Promise<void> {
+    const target = this.buildUrl(url);
+    const withToken = options.auth ?? !isAbsolute(url);
+    if (!this.#allowInsecureHttp && new URL(target).protocol !== "https:") {
+      throw refused(`A file goes to ${new URL(target).origin} only with \`allowInsecureHttp\`.`);
+    }
+    const headers: Record<string, string> = { ...options.headers };
+    const named = Object.keys(headers).some((name) => name.toLowerCase() === "content-type");
+    if (options.mimeType && !named) headers["Content-Type"] = options.mimeType;
+    await this.#send({
+      method: options.method ?? "PUT",
+      url: target,
+      headers: withToken ? { ...headers, ...this.#ownHeaders(target, true) } : headers,
+      body,
+      timeoutMs: this.#timeoutMs + HttpClient.sizeOf(body) / UPLOAD_BYTES_PER_MS,
+      signal: options.signal,
+    });
+  }
+
+  #jsonCall(method: string, path: string, body: unknown, options: RequestOptions = {}): Call {
+    const url = this.buildUrl(path, options.query);
+    const content = body === undefined ? {} : { "Content-Type": "application/json" };
+    return {
+      method,
+      url,
+      headers: {
+        ...content,
+        ...options.headers,
+        ...this.#ownHeaders(url, options.auth !== false),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      timeoutMs: this.#timeoutMs,
+      signal: options.signal,
     };
-    if (options.auth !== false) {
-      this.requireSameOrigin(url);
-      this.requireSecureTarget(url);
-      headers["Authorization"] = `Bearer ${this.requireToken()}`;
-    }
+  }
 
-    let body: BodyInit | undefined;
-    if (options.rawBody !== undefined) {
-      body = options.rawBody;
-      if (options.contentType) headers["Content-Type"] = options.contentType;
-    } else if (options.body !== undefined) {
-      headers["Content-Type"] = "application/json";
-      body = JSON.stringify(options.body);
+  #ownHeaders(url: string, withToken: boolean): Record<string, string> {
+    const headers = { Accept: "application/json", "User-Agent": `postmovo-sdk/${SDK_VERSION}` };
+    if (!withToken) return headers;
+    const { origin, protocol } = new URL(url);
+    if (origin !== this.#origin) {
+      throw refused(`The token belongs to ${this.#origin} and is not sent to ${origin}.`);
     }
+    if (protocol !== "https:" && !this.#allowInsecureHttp) {
+      throw refused(`The token goes to ${origin} only with \`allowInsecureHttp\`.`);
+    }
+    return { ...headers, Authorization: `Bearer ${this.requireToken()}` };
+  }
 
-    let response: Response;
-    let text: string;
-    try {
-      const init: RequestInit = { method, headers };
-      if (body !== undefined) init.body = body;
-      ({ response, text } = await this.fetchWithTimeout(url, init, async (response) => ({
-        response,
-        text: await response.text(),
-      })));
-    } catch (error) {
+  async #send<T>(call: Call): Promise<HttpAnswer<T>> {
+    const { method, url, headers, body } = call;
+    // Not every runtime takes the token off a request it redirects to another host.
+    const redirect = "Authorization" in headers ? "manual" : "follow";
+    const { response, text } = await withinTime(call, async (signal) => {
+      const init = { method, headers, redirect, signal, ...(body === undefined ? {} : { body }) };
+      const response = await this.#fetch(url, init as RequestInit);
+      return { response, text: await response.text() };
+    }).catch((error: unknown) => {
+      if (call.signal?.aborted) throw call.signal.reason;
       if (error instanceof PostMovoError) throw error;
-      throw new PostMovoError(`Network error: ${messageOf(error)}`, {
+      const reason = error instanceof Error ? error.message : String(error);
+      const { origin } = new URL(url);
+      throw new PostMovoError(`No answer from ${origin}: ${reason}`, {
         code: "network",
-        details: { cause: String(error) },
+        cause: error,
       });
+    });
+    const parsed = parseJson(text);
+    const { status } = response;
+    if (response.ok) return { status, headers: response.headers, body: parsed as T };
+    if (status >= 300 && status < 400) {
+      const target = response.headers.get("Location") ?? "another address";
+      throw new PostMovoError(`${new URL(url).origin} sends requests on to ${target}.`, { status });
     }
-
-    let parsed: unknown = null;
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = null;
-      }
-    }
-
-    if (!response.ok) {
-      const details = parsed ?? { status: response.status, body: text.slice(0, 300) };
-      const code = inferCode(response.status, parsed);
-      const retryAfterMs = retryAfterMsFromHeaders(response.headers);
-      if (this.shouldRetry(response.status, attempt, method)) {
-        await sleep(retryAfterMs ?? (attempt === 0 ? 400 : 1200));
-        return this.send(options, attempt + 1);
-      }
-      throw new PostMovoError(
-        errorMessageFromBody(parsed, text ? text.slice(0, 300) : `HTTP ${response.status}`),
-        {
-          status: response.status,
-          code,
-          details,
-          retryAfterMs,
-        },
-      );
-    }
-    return { response, parsed };
-  }
-
-  // Only idempotent reads are retried. Replaying a mutation (create,
-  // schedule, publish) after a 5xx or 429 could execute it twice, and not
-  // every mutation endpoint accepts an Idempotency-Key.
-  private shouldRetry(status: number, attempt: number, method: string): boolean {
-    if (method !== "GET" || attempt >= 1) return false;
-    return status === 429 || status >= 500;
-  }
-
-  private async fetchWithTimeout<T>(
-    url: string,
-    init: RequestInit,
-    consume: (response: Response) => Promise<T>,
-    external?: AbortSignal,
-  ): Promise<T> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    const onExternal = () => controller.abort(external?.reason);
-    if (external?.aborted) controller.abort(external.reason);
-    else external?.addEventListener("abort", onExternal, { once: true });
-    try {
-      const response = await this.fetchImpl(url, { ...init, signal: controller.signal });
-      return await consume(response);
-    } catch (error) {
-      if (controller.signal.aborted && !external?.aborted) {
-        throw new PostMovoError(`Request timed out after ${this.timeoutMs}ms`, { code: "timeout" });
-      }
-      throw error;
-    } finally {
-      clearTimeout(timer);
-      external?.removeEventListener("abort", onExternal);
-    }
+    const excerpt = text.trim().slice(0, EXCERPT_LENGTH);
+    throw new PostMovoError(messageIn(parsed) || excerpt || `HTTP ${status}`, {
+      status,
+      details: parsed ?? (excerpt || undefined),
+      retryAfterMs: retryAfter(response.headers),
+    });
   }
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** The part of a path that an ID fills. */
+export function segment(id: string): string {
+  // An URL reads a part made of dots as "go up", even when it is escaped.
+  if (!id || /^\.+$/.test(id)) {
+    throw new PostMovoError(`"${id}" is not an ID.`, { code: "validation" });
+  }
+  return encodeURIComponent(id);
+}
+
+export function retryAfter(headers: Headers): number | undefined {
+  const value = headers.get("Retry-After")?.trim() ?? "";
+  return /^\d+$/.test(value) ? Math.min(Number(value) * 1000, LONGEST_RETRY_AFTER_MS) : undefined;
+}
+
+/** Waits, or ends with the signal's reason. */
+export function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
+/** The first of these variables that has a value. Workers have no `process`. */
+export function fromEnvironment(...names: string[]): string | undefined {
+  const variables = typeof process === "undefined" ? undefined : process.env;
+  return names.map((name) => variables?.[name]).find(Boolean);
+}
+
+/** Runs a request until it ends, its time is over or its caller stops it. */
+async function withinTime<T>(call: Call, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const { signal, timeoutMs } = call;
+  if (signal?.aborted) throw signal.reason;
+  const controller = new AbortController();
+  let end = () => {};
+  const ended = new Promise<never>((_, reject) => {
+    const stop = (reason: unknown) => {
+      reject(reason);
+      controller.abort(reason);
+    };
+    const timer = setTimeout(() => {
+      stop(new PostMovoError(`No answer within ${Math.round(timeoutMs)} ms.`, { code: "timeout" }));
+    }, timeoutMs);
+    const leave = () => stop(signal?.reason);
+    signal?.addEventListener("abort", leave, { once: true });
+    end = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", leave);
+    };
+  });
+  try {
+    // A fetch of somebody's own may not listen to the signal.
+    return await Promise.race([run(controller.signal), ended]);
+  } finally {
+    end();
+  }
+}
+
+const refused = (message: string) => new PostMovoError(message, { code: "missing_config" });
+const isBusy = (status = 0) => status === 429 || status >= 500;
+const isAbsolute = (address: string) => /^[a-z][a-z\d+.-]*:/i.test(address);
+
+function belowRoot(path: string): string {
+  const absolute = path.startsWith("/") ? path : `/${path}`;
+  return /^\/api\/v1(?:[/?]|$)/.test(absolute) ? absolute : `${API_ROOT}${absolute}`;
+}
+
+function originOf(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    throw refused(`"${baseUrl}" is not the address of a server, such as ${DEFAULT_ORIGIN}.`);
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function messageIn(body: unknown): string | undefined {
+  if (!body || typeof body !== "object") return undefined;
+  const { detail, message, error, title } = body as Record<string, unknown>;
+  const texts = [detail, message, error, title];
+  return texts.find((text): text is string => typeof text === "string" && text.trim() !== "");
 }

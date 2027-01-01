@@ -1,64 +1,54 @@
-import type { HttpClient } from "../client.js";
 import type {
   DestinationOption,
-  DestinationOptionGroups,
   MentionLookup,
   ProviderInfo,
   ProviderReadiness,
   SocialAccount,
-} from "../types.js";
+} from "../api.generated.js";
+import { type HttpClient, segment } from "../client.js";
+import type { DestinationOptionGroups, DestinationOptionsQuery } from "../types.js";
 
-/** Connected social accounts. Accounts are connected in the web app, not the SDK. */
 export class Accounts {
-  constructor(private readonly http: HttpClient) {}
+  readonly #http: HttpClient;
 
-  /** Lists the workspace's connected social accounts. */
+  constructor(http: HttpClient) {
+    this.#http = http;
+  }
+
   async list(workspaceId: string): Promise<SocialAccount[]> {
-    return (await this.http.get("/api/v1/accounts", {
-      query: { workspace_id: workspaceId },
-    })) as SocialAccount[];
+    const query = { workspace_id: workspaceId };
+    return (await this.#http.get<SocialAccount[] | null>("/accounts", { query })) ?? [];
   }
 
-  /**
-   * Finds native mention targets. Omit the query for Discord bot role and broadcast suggestions.
-   * Keep the chosen candidate's `target` for the post's mention spans.
-   * @see {@link https://postmovo.com/docs/automate/sdk/posts#selected-mentions}
-   */
+  /** People, pages and roles that a post of this account can mention. */
   async lookupMentions(accountId: string, query?: string): Promise<MentionLookup> {
-    return (await this.http.get(`/api/v1/accounts/${encodeURIComponent(accountId)}/mentions`, {
-      query: { query },
-    })) as MentionLookup;
+    return this.#http.get(`/accounts/${segment(accountId)}/mentions`, { query: { query } });
   }
 
-  /** Lists the networks available on the instance. */
+  /** The networks this server knows. */
   async providers(): Promise<ProviderInfo[]> {
-    return ((await this.http.get("/api/v1/accounts/providers")) as ProviderInfo[] | null) ?? [];
+    return (await this.#http.get<ProviderInfo[] | null>("/accounts/providers")) ?? [];
   }
 
-  /** Returns setup state and blockers for each network in the workspace. */
+  /** What is still missing before each network can publish. */
   async readiness(workspaceId: string): Promise<ProviderReadiness[]> {
-    const page = (await this.http.get("/api/v1/provider-readiness", {
-      query: { workspace_id: workspaceId },
-    })) as { providers?: ProviderReadiness[] };
-    return page.providers ?? [];
+    const query = { workspace_id: workspaceId };
+    const answer = await this.#http.get<{ providers?: ProviderReadiness[] | null } | null>(
+      "/provider-readiness",
+      { query },
+    );
+    return answer?.providers ?? [];
   }
 
-  /**
-   * Returns the account's per-account settings choices, such as regions and languages. Read it before writing provider-specific variant `settings`.
-   * @param query Optional `region_code` and `language` filters.
-   */
+  /** The account's own choices for settings, such as boards, playlists or privacy levels. */
   async destinationOptions(
     accountId: string,
-    query: { region_code?: string; language?: string } = {},
+    query: DestinationOptionsQuery = {},
   ): Promise<DestinationOptionGroups> {
-    const page = (await this.http.get(
-      `/api/v1/accounts/${encodeURIComponent(accountId)}/destination-options`,
-      {
-        query: { region_code: query.region_code, language: query.language },
-      },
-    )) as { options?: Record<string, DestinationOption[] | null> };
-    return Object.fromEntries(
-      Object.entries(page.options ?? {}).map(([group, options]) => [group, options ?? []]),
-    );
+    const answer = await this.#http.get<{
+      options?: Record<string, DestinationOption[] | null> | null;
+    } | null>(`/accounts/${segment(accountId)}/destination-options`, { query });
+    const groups = Object.entries(answer?.options ?? {});
+    return Object.fromEntries(groups.map(([name, choices]) => [name, choices ?? []]));
   }
 }

@@ -21,7 +21,7 @@
         "vitest": "4.1.11",
       },
     },
-    "packages/n8n-nodes-openpost": {
+    "packages/n8n-nodes-postmovo": {
       "name": "@postmovo/n8n-nodes-postmovo",
       "version": "1.1.7",
       "devDependencies": {
@@ -281,7 +281,7 @@
 
     "@playwright/test": ["@playwright/test@1.66.1", "", { "dependencies": { "playwright": "1.66.1" }, "bin": { "playwright": "cli.js" } }, "sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA=="],
 
-    "@postmovo/n8n-nodes-postmovo": ["@postmovo/n8n-nodes-postmovo@workspace:packages/n8n-nodes-openpost"],
+    "@postmovo/n8n-nodes-postmovo": ["@postmovo/n8n-nodes-postmovo@workspace:packages/n8n-nodes-postmovo"],
 
     "@postmovo/sdk": ["@postmovo/sdk@workspace:packages/sdk"],
 

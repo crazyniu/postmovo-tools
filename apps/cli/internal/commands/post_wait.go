@@ -8,12 +8,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 var postPollInterval = 5 * time.Second
 
-func newPostWaitCmd() *cobra.Command {
+func postWaitCommand() *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use: "wait <post-id>", Short: "Wait until a post is out on every channel", Args: cobra.ExactArgs(1),
@@ -22,7 +22,7 @@ func newPostWaitCmd() *cobra.Command {
 			"A channel that waits for your approval, or that you post to yourself, does not hold it up.",
 		Example: "postmovo post publish-now pub_1 && postmovo post wait pub_1",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
@@ -30,7 +30,7 @@ func newPostWaitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := printPublicationSummary(cfg, post); err != nil {
+			if err := showPost(cfg, post); err != nil {
 				return err
 			}
 			return failedChannels(post)
@@ -48,7 +48,7 @@ func waitForPost(ctx context.Context, client *api.Client, id string, timeout tim
 	defer stop()
 	last := fmt.Errorf("post %s could not be read within %s", id, timeout)
 	for {
-		post, err := client.GetPublication(waiting, id)
+		post, err := client.ReadPublication(waiting, id)
 		switch {
 		case err == nil && (post.Status == "draft" || post.Status == "ready"):
 			return nil, fmt.Errorf("post %s is a draft: schedule or publish it first", id)

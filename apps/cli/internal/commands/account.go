@@ -1,201 +1,181 @@
 package commands
 
 import (
-	"bufio"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/accountpicker"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/config"
 )
 
-func newAccountCmd() *cobra.Command {
+func accountCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "account",
-		Short: "Manage connected social accounts",
-		Long: "List, rename, and disconnect social accounts. Account slugs are the\n" +
-			"preferred selector for --accounts. Connect a new one with `account connect`,\n" +
-			"which prints a link to open in a browser.",
+		Use: "account", Short: "Connect and manage channels",
+		Long: "Connect and manage channels. Where a command asks for an account, name it by its ID, its slug, network:@user, network:server for networks with many servers, or by the network alone when only one is connected.",
 	}
-	cmd.AddCommand(newAccountListCmd())
-	cmd.AddCommand(newAccountConnectCmd())
-	cmd.AddCommand(newAccountConnectionCmd())
-	cmd.AddCommand(newAccountSettingsCmd())
-	cmd.AddCommand(newAccountOptionsCmd(), newAccountCreateOptionCmd())
-	cmd.AddCommand(newAccountMentionsCmd())
-	cmd.AddCommand(newAccountRenameCmd())
-	cmd.AddCommand(newAccountDisconnectCmd())
+	cmd.AddCommand(accountListCommand(), accountConnectCommand(), accountConnectionCommand(), accountRenameCommand(), accountDisconnectCommand(),
+		accountMentionsCommand(), accountSettingsCommand(), accountOptionsCommand(), accountCreateOptionCommand())
 	return cmd
 }
 
-func newAccountListCmd() *cobra.Command {
-	var platform string
+func channelsPage(instance string) string { return instance + "/settings?tab=channels" }
 
+func noChannelsYet(platform, instance string) string {
+	which := "channel"
+	if platform != "" {
+		which = platform + " channel"
+	}
+	return fmt.Sprintf("No %s is connected. Connect one with `postmovo account connect` or on %s", which, channelsPage(instance))
+}
+
+// channelsNamed finds the accounts people name. Without a name it asks nobody.
+func channelsNamed(cmd *cobra.Command, client *api.Client, workspaceID string, selectors []string) ([]string, []api.SocialAccount, error) {
+	if firstGiven(selectors...) == "" {
+		return nil, nil, nil
+	}
+	accounts, err := client.Channels(cmd.Context(), workspaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	chosen, err := accountpicker.Resolve(selectors, accounts)
+	return accountpicker.IDs(chosen), chosen, err
+}
+
+// accountOrID finds an account by any of its names. A word that fits none goes
+// to the server as an ID: accounts that are switched off are not looked through.
+func accountOrID(cmd *cobra.Command, cfg *config.Settings, client *api.Client, selector string) (string, error) {
+	if strings.TrimSpace(selector) == "" {
+		return "", errAccountRequired
+	}
+	id := ""
+	workspaceID, err := chosenWorkspaceID(cmd.Context(), cfg, client)
+	if err == nil {
+		id, err = resolveAccount(cmd, client, workspaceID, selector)
+	}
+	if errors.Is(err, errNoWorkspace) || errors.Is(err, accountpicker.ErrNoMatch) {
+		return selector, nil
+	}
+	return id, err
+}
+
+func accountListCommand() *cobra.Command {
+	var network string
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List connected social accounts",
-		Long: "List connected social accounts for the active workspace.\n\n" +
-			"Use the SLUG column as the preferred selector for --accounts and account rename.",
-		Args: cobra.NoArgs,
+		Use: "list", Short: "List the connected channels", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			accounts, err := client.ListAccounts(cmd.Context(), workspaceID)
+			_, answer, err := api.Call[[]api.Item[api.SocialAccount]](cmd.Context(), client, http.MethodGet, "/accounts", url.Values{"workspace_id": {workspaceID}}, nil)
 			if err != nil {
 				return err
 			}
-			if platform != "" {
-				accounts = slices.DeleteFunc(accounts, func(a api.SocialAccount) bool { return a.Platform != platform })
+			accounts := *answer
+			if network != "" {
+				accounts = slices.DeleteFunc(accounts, func(item api.Item[api.SocialAccount]) bool {
+					return accountpicker.Network(item.View.Platform) != accountpicker.Network(network)
+				})
 			}
-
-			return printList(cfg, accounts, []string{"ID", "SLUG", "PLATFORM", "USERNAME", "LABEL", "INSTANCE", "ACTIVE", "RECONNECT"}, emptyAccountsMessage(platform, cfg.Instance), func(acc api.SocialAccount) []string {
-				return []string{
-					acc.ID,
-					emptyDash(acc.Slug),
-					acc.Platform,
-					emptyDash(acc.AccountUsername),
-					emptyDash(acc.Alias),
-					emptyDash(acc.InstanceURL),
-					yesNo(acc.IsActive),
-					reconnectLabel(acc),
+			return showList(cfg, accounts, []string{"ID", "SLUG", "PLATFORM", "USERNAME", "LABEL", "INSTANCE", "ACTIVE", "RECONNECT"}, noChannelsYet(network, cfg.Instance), func(item api.Item[api.SocialAccount]) []string {
+				account, reconnect := item.View, ""
+				if account.NeedsReconnect {
+					reconnect = "needed"
 				}
+				return []string{account.ID, account.Slug, account.Platform, account.Username, account.Alias, account.InstanceURL, yesOrNo(account.IsActive), reconnect}
 			})
 		},
 	}
-	cmd.Flags().StringVar(&platform, "platform", "", "filter by platform")
+	cmd.Flags().StringVar(&network, "platform", "", "show the channels of one network")
 	return cmd
 }
 
-func reconnectLabel(account api.SocialAccount) string {
-	if account.NeedsReconnect {
-		return "needed"
-	}
-	return "-"
-}
-
-func newAccountRenameCmd() *cobra.Command {
+func accountRenameCommand() *cobra.Command {
 	var slug string
-
 	cmd := &cobra.Command{
-		Use:   "rename <selector> --slug <new-slug>",
-		Short: "Rename a social account slug",
-		Long: "Rename a connected account's slug. The selector can be an account id,\n" +
-			"slug, platform:username value, bare platform when unambiguous, or mastodon host.",
-		Args: cobra.ExactArgs(1),
+		Use: "rename <account>", Short: "Give a channel a new slug, the short name for commands", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(slug) == "" {
-				return fmt.Errorf("--slug is required")
-			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
-			accountIDs, _, err := resolveAccounts(cmd, client, workspaceID, []string{args[0]})
+			id, err := resolveAccount(cmd, client, workspaceID, args[0])
 			if err != nil {
 				return err
 			}
-			account, err := client.UpdateAccount(cmd.Context(), accountIDs[0], api.UpdateAccountInput{Slug: slug})
+			raw, account, err := api.Call[api.SocialAccount](cmd.Context(), client, http.MethodPatch, "/accounts/"+url.PathEscape(id), nil, map[string]string{"slug": strings.TrimSpace(slug)})
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(account, "Renamed account %s to slug %s.", account.ID, account.Slug)
+			return writerOf(cfg).Done(raw, "Account %s is now called %s.", account.ID, account.Slug)
 		},
 	}
-	cmd.Flags().StringVar(&slug, "slug", "", "new account slug")
+	cmd.Flags().StringVar(&slug, "slug", "", "new slug")
 	_ = cmd.MarkFlagRequired("slug")
 	return cmd
 }
 
-func newAccountDisconnectCmd() *cobra.Command {
+func accountDisconnectCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "disconnect <account-id>",
-		Short: "Disconnect a social account",
-		Args:  cobra.ExactArgs(1),
+		Use: "disconnect <account>", Short: "Take a channel out of PostMovo", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
-			accountID := args[0]
-			ok, err := confirmMutation(cfg, fmt.Sprintf("Disconnect account %s?", accountID))
+			id, err := accountOrID(cmd, cfg, client, args[0])
 			if err != nil {
 				return err
 			}
-			if !ok {
-				printerFrom(cfg).Printf("Canceled.")
-				return nil
-			}
-			if err := client.DisconnectAccount(cmd.Context(), accountID); err != nil {
+			if err := askYes(cfg, fmt.Sprintf("Disconnect account %s?", args[0])); err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(map[string]string{"id": accountID, "status": "disconnected"}, "Disconnected account %s.", accountID)
+			path := "/accounts/" + url.PathEscape(id)
+			_, _, err = api.Call[struct{}](cmd.Context(), client, http.MethodDelete, path, nil, nil)
+			// The last account of a sign-in goes together with the sign-in.
+			var answer *api.Error
+			if errors.As(err, &answer) && answer.StatusCode == http.StatusConflict {
+				_, _, err = api.Call[struct{}](cmd.Context(), client, http.MethodDelete, path+"/grant", nil, nil)
+			}
+			if err != nil {
+				return err
+			}
+			return writerOf(cfg).Done(map[string]string{"id": id, "status": "disconnected"}, "Disconnected account %s.", args[0])
 		},
 	}
 }
 
-func accountSettingsURL(instance string) string {
-	base := normalizeInstanceURL(instance)
-	if base == "" {
-		return ""
+func accountMentionsCommand() *cobra.Command {
+	var search string
+	cmd := &cobra.Command{
+		Use: "mentions <account>", Short: "Find people and pages a post can mention, as JSON", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
+			}
+			id, err := resolveAccount(cmd, client, workspaceID, args[0])
+			if err != nil {
+				return err
+			}
+			query := url.Values{}
+			if search != "" {
+				query.Set("query", search)
+			}
+			raw, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodGet, "/accounts/"+url.PathEscape(id)+"/mentions", query, nil)
+			if err != nil {
+				return err
+			}
+			return writerOf(cfg).JSON(raw)
+		},
 	}
-	u, err := url.Parse(base)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return ""
-	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/settings"
-	u.RawQuery = "tab=channels"
-	u.Fragment = ""
-	return u.String()
-}
-
-func emptyAccountsMessage(platform, instance string) string {
-	if platform != "" {
-		platform += " "
-	}
-	message := "No " + platform + "accounts are connected for this workspace. Connect one with `postmovo account connect` or in the web UI"
-	if u := accountSettingsURL(instance); u != "" {
-		return message + ": " + u
-	}
-	return message + "."
-}
-
-func confirm(prompt string) (bool, error) {
-	fmt.Fprintf(os.Stderr, "%s [y/N] ", prompt)
-	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil {
-		return false, err
-	}
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
-		return true, nil
-	default:
-		return false, nil
-	}
-}
-
-func newAccountMentionsCmd() *cobra.Command {
-	var query string
-	cmd := &cobra.Command{Use: "mentions <account>", Short: "Find native mention identities for an account", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, client, workspaceID, _, err := postRuntime(cmd)
-		if err != nil {
-			return err
-		}
-		ids, _, err := resolveAccounts(cmd, client, workspaceID, []string{args[0]})
-		if err != nil {
-			return err
-		}
-		result, err := client.LookupAccountMentions(cmd.Context(), ids[0], query)
-		if err != nil {
-			return err
-		}
-		return printerFrom(cfg).PrintJSON(result)
-	}}
-	cmd.Flags().StringVar(&query, "query", "", "Account search or exact LinkedIn company vanity name. Omit for Discord bot role and broadcast suggestions")
+	cmd.Flags().StringVar(&search, "query", "", "name to look for; on Discord leave it out to list the roles")
 	return cmd
 }
