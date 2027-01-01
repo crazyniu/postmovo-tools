@@ -56,7 +56,7 @@ func postImportCommand() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use: "import <file.csv>", Short: "Create posts from a CSV file", Args: cobra.ExactArgs(1),
-		Long: "Create up to 200 posts from a CSV file, or from - for stdin. The first line names the columns: text, title, accounts, schedule, media, alt_text and tags. Only text or media is needed.\n\n" +
+		Long: "Create up to 200 posts from a CSV file, or from - for stdin, together with --yes or --dry-run. The first line names the columns: text, title, accounts, schedule, media, alt_text and tags. Only text or media is needed.\n\n" +
 			"Separate several accounts, files, alt texts or tags in one cell with a semicolon. schedule takes a time as in post create, queue for each channel's next free time, or nothing for a draft.\n\n" +
 			"Every row is checked first; with a problem in any row nothing is created. Running the same file again within 24 hours does not create a post twice.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,6 +71,10 @@ func postImportCommand() *cobra.Command {
 			cfg, client, workspaceID, settings, err := signedInFor(cmd)
 			if err != nil {
 				return err
+			}
+			// The posts use up stdin, so nobody can answer the question there.
+			if args[0] == "-" && !dryRun && !cfg.Yes {
+				return errors.New("posts from stdin need a yes: add --yes to create them, or --dry-run to check them first")
 			}
 			rows, err := planImport(cmd, client, workspaceID, settings.Timezone, records)
 			if err != nil {

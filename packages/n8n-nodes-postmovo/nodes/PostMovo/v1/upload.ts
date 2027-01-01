@@ -1,6 +1,11 @@
 import type { IDataObject, IExecuteFunctions, IHttpRequestMethods } from "n8n-workflow";
+import { sleep } from "n8n-workflow";
 
+import { headerOf } from "./errors";
 import { type ApiAnswer, send } from "./transport";
+
+const USUAL_PAUSE_S = "2";
+const LONGEST_CHECK_MS = 20 * 60_000;
 
 export interface UploadFile {
   bytes: Buffer;
@@ -55,8 +60,15 @@ export async function finishUpload(
     // Storage of somebody else: the address itself is the permission, our key stays here.
     await context.helpers.httpRequest({ ...request, sendCredentialsOnCrossOriginRedirect: false });
   }
-  const body = { workspace_id: workspaceId };
-  return (await send(context, { method: "POST", url: completeUrl, body, json: true }, true)).body;
+  // The server reads a large file after its answer 202 and says when to ask again.
+  const body = { workspace_id: workspaceId, accept_pending: true };
+  for (const end = Date.now() + LONGEST_CHECK_MS; ;) {
+    const done = await send(context, { method: "POST", url: completeUrl, body, json: true }, true);
+    if (done.statusCode !== 202) return done.body;
+    if (Date.now() >= end) throw new Error("PostMovo is still checking the file");
+    const asked = headerOf(done.headers, "retry-after");
+    await sleep(Number(/^\d{1,2}$/.test(asked) ? asked : USUAL_PAUSE_S) * 1000);
+  }
 }
 
 /** This address gets the person's key, so it has to be exactly the one we expect. */

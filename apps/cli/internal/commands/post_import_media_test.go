@@ -128,3 +128,36 @@ func checkCLIMediaLookup(t *testing.T, byID bool, want []string) {
 		}
 	}
 }
+
+func TestImportFromStdinNeedsTheYesAsAFlag(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"POST /publications": `{"id":"post-1","revision":1}`})
+	input := func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "posts.csv")
+		if err := os.WriteFile(file, []byte("text\nFirst\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		posts, err := os.Open(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := os.Stdin
+		os.Stdin = posts
+		t.Cleanup(func() { os.Stdin = before; _ = posts.Close() })
+	}
+	t.Run("without", func(t *testing.T) {
+		input(t)
+		output, err := server.run(t, "post", "import", "-")
+		if err == nil || !strings.Contains(err.Error(), "--yes") || !strings.Contains(err.Error(), "--dry-run") || output != "" {
+			t.Fatalf("err = %v, output = %q", err, output)
+		}
+		if len(server.writes) != 0 {
+			t.Fatalf("writes = %v", server.writes)
+		}
+	})
+	t.Run("with", func(t *testing.T) {
+		input(t)
+		if _, err := server.run(t, "--yes", "post", "import", "-"); err != nil || len(server.writes) != 1 {
+			t.Fatalf("err = %v, writes = %v", err, server.writes)
+		}
+	})
+}

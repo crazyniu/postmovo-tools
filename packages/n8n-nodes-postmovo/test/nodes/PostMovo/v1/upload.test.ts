@@ -56,7 +56,10 @@ describe("the upload of a file", () => {
     expect(sent[1]).toMatchObject({ signed: false, body: bytes });
     expect(sent[1]?.headers).toEqual({ "Content-Type": "image/png", "X-Signed": "1" });
     expect(sent[1]?.options.sendCredentialsOnCrossOriginRedirect).toBe(false);
-    expect(sent[2]).toMatchObject({ signed: true, body: { workspace_id: "ws" } });
+    expect(sent[2]).toMatchObject({
+      signed: true,
+      body: { workspace_id: "ws", accept_pending: true },
+    });
   });
 
   test("to our own server carries the key and is repeated", async () => {
@@ -72,6 +75,19 @@ describe("the upload of a file", () => {
       `${SESSION}/m1/complete`,
     ]);
     expect(sent.every(({ signed }) => signed)).toBe(true);
+  });
+
+  test("of a large file waits until the server has read it", async () => {
+    const reading = { statusCode: 202, body: { id: "m1" }, headers: { "retry-after": "0" } };
+    const { json, sent } = await upload([
+      session({ url: "https://store.example/m1" }),
+      { body: "" },
+      reading,
+      reading,
+      stored,
+    ]);
+    expect(json).toEqual(stored.body);
+    expect(sent.slice(2).map(({ url }) => url)).toEqual(Array(3).fill(`${SESSION}/m1/complete`));
   });
 
   test("to other storage is not repeated", async () => {
