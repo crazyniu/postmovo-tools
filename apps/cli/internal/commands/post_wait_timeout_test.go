@@ -24,7 +24,7 @@ func TestPostWaitTimeoutBoundsTheReadItself(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	output, err := executeRootCaptureStdout(t, "--instance", server.URL, "--token", "op_cli_test", "post", "wait", "p-1", "--timeout", "30ms")
+	output, err := runForOutput(t, "--instance", server.URL, "--token", "op_cli_test", "post", "wait", "p-1", "--timeout", "30ms")
 	if err == nil || !strings.Contains(err.Error(), "30ms") || strings.Contains(output, "published") {
 		t.Fatalf("wait reported success beyond deadline: output %q, error %v", output, err)
 	}

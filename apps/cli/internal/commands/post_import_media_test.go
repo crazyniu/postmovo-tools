@@ -123,7 +123,7 @@ func checkCLIMediaLookup(t *testing.T, byID bool, want []string) {
 	for _, args := range [][]string{{"post", "create", "--content", "With image", "--media", "old-media"}, {"post", "import", file}} {
 		writes = 0
 		offsets = nil
-		if _, err := executeRootCaptureStdout(t, append(append([]string{}, base...), args...)...); err != nil || writes != 1 || !slices.Equal(offsets, want) {
+		if _, err := runForOutput(t, append(append([]string{}, base...), args...)...); err != nil || writes != 1 || !slices.Equal(offsets, want) {
 			t.Errorf("args=%v err=%v writes=%d offsets=%v, want %v", args, err, writes, offsets, want)
 		}
 	}

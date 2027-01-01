@@ -14,8 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/accountpicker"
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/accountpicker"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 const (
@@ -39,7 +39,6 @@ type importRow struct {
 	PostID      string     `json:"post_id,omitempty"`
 	Error       string     `json:"error,omitempty"`
 	key         string
-	known       map[string]bool
 }
 
 func (row *importRow) when() string {
@@ -53,7 +52,7 @@ func (row *importRow) when() string {
 	}
 }
 
-func newPostImportCmd() *cobra.Command {
+func postImportCommand() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use: "import <file.csv>", Short: "Create posts from a CSV file", Args: cobra.ExactArgs(1),
@@ -61,7 +60,7 @@ func newPostImportCmd() *cobra.Command {
 			"Separate several accounts, files, alt texts or tags in one cell with a semicolon. schedule takes a time as in post create, queue for each channel's next free time, or nothing for a draft.\n\n" +
 			"Every row is checked first; with a problem in any row nothing is created. Running the same file again within 24 hours does not create a post twice.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			data, err := readFileOrStdin(cmd, args[0])
+			data, err := readInput(cmd, args[0])
 			if err != nil {
 				return err
 			}
@@ -69,7 +68,7 @@ func newPostImportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg, client, workspaceID, settings, err := postRuntime(cmd)
+			cfg, client, workspaceID, settings, err := signedInFor(cmd)
 			if err != nil {
 				return err
 			}
@@ -78,7 +77,7 @@ func newPostImportCmd() *cobra.Command {
 				return err
 			}
 			finish := func(verb string) error {
-				if err := printList(cfg, rows, []string{"ROW", "STATUS", "SCHEDULED", "ACCOUNTS", "POST", "TEXT"}, "", importTableRow); err != nil {
+				if err := showList(cfg, rows, []string{"ROW", "STATUS", "SCHEDULED", "ACCOUNTS", "POST", "TEXT"}, "", importTableRow); err != nil {
 					return err
 				}
 				failed := 0
@@ -104,13 +103,8 @@ func newPostImportCmd() *cobra.Command {
 						return err
 					}
 				}
-				ok, err := confirmMutation(cfg, fmt.Sprintf("Create %d post(s)?", len(rows)))
-				if err != nil {
+				if err := askYes(cfg, fmt.Sprintf("Create %d post(s)?", len(rows))); err != nil {
 					return err
-				}
-				if !ok {
-					printerFrom(cfg).Printf("Canceled.")
-					return nil
 				}
 			}
 			for i, row := range rows {
@@ -135,11 +129,11 @@ func newPostImportCmd() *cobra.Command {
 }
 
 func importTableRow(row *importRow) []string {
-	note := preview(row.Text, 50)
+	note := shortText(row.Text, 50)
 	if row.Error != "" {
 		note = row.Error
 	}
-	return []string{fmt.Sprint(row.Row), row.Status, row.when(), fmt.Sprint(len(row.AccountIDs)), emptyDash(row.PostID), note}
+	return []string{fmt.Sprint(row.Row), row.Status, row.when(), fmt.Sprint(len(row.AccountIDs)), orDash(row.PostID), note}
 }
 
 func parseImport(data []byte) ([]map[string]string, error) {
@@ -198,7 +192,7 @@ func splitAltTextCell(cell string) []string {
 }
 
 func planImport(cmd *cobra.Command, client *api.Client, workspaceID, timezone string, records []map[string]string) ([]*importRow, error) {
-	accounts, err := client.ListAccounts(cmd.Context(), workspaceID)
+	accounts, err := client.Channels(cmd.Context(), workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +204,7 @@ func planImport(cmd *cobra.Command, client *api.Client, workspaceID, timezone st
 	}
 	var ids []string
 	for _, record := range records {
-		ids = append(ids, mediaIDCandidates(resolveMediaInputs(splitCell(record["media"]), nil))...)
+		ids = append(ids, mediaIDCandidates(mediaOfFlags(splitCell(record["media"]), nil))...)
 	}
 	existingMedia, err := client.FindMediaIDs(cmd.Context(), workspaceID, ids)
 	if err != nil {
@@ -220,8 +214,7 @@ func planImport(cmd *cobra.Command, client *api.Client, workspaceID, timezone st
 	rows := make([]*importRow, len(records))
 	for i, record := range records {
 		row := &importRow{Row: i + 2, Text: record["text"], Title: record["title"], Media: splitCell(record["media"]), AltText: splitAltTextCell(record["alt_text"]), Status: "ready"}
-		row.known = existingMedia
-		if err := row.resolve(cmd, workspaceID, timezone, record, accounts, tags); err != nil {
+		if err := row.resolve(timezone, record, accounts, tags, existingMedia); err != nil {
 			row.Status, row.Error = "problem", err.Error()
 		}
 		// The key follows the row's words, not its place, so rows can be added
@@ -238,14 +231,15 @@ func planImport(cmd *cobra.Command, client *api.Client, workspaceID, timezone st
 	return rows, nil
 }
 
-func (row *importRow) resolve(cmd *cobra.Command, workspaceID, timezone string, record map[string]string, accounts []api.SocialAccount, tags []contentTag) error {
+func (row *importRow) resolve(timezone string, record map[string]string, accounts []api.SocialAccount, tags []contentTag, existingMedia map[string]bool) error {
 	if row.Text == "" && len(row.Media) == 0 {
 		return fmt.Errorf("text or media is required")
 	}
-	var err error
-	if row.AccountIDs, err = accountpicker.Resolve(workspaceID, splitCell(strings.ReplaceAll(record["accounts"], ",", ";")), accounts); err != nil {
+	chosen, err := accountpicker.Resolve(splitCell(strings.ReplaceAll(record["accounts"], ",", ";")), accounts)
+	if err != nil {
 		return err
 	}
+	row.AccountIDs = accountpicker.IDs(chosen)
 	for _, name := range splitCell(record["tags"]) {
 		tag, err := matchTag(tags, name)
 		if err != nil {
@@ -253,21 +247,15 @@ func (row *importRow) resolve(cmd *cobra.Command, workspaceID, timezone string, 
 		}
 		row.TagIDs = append(row.TagIDs, tag.ID)
 	}
-	for _, input := range resolveMediaInputs(row.Media, row.AltText) {
-		if input.localFile || row.known[input.value] {
-			continue
-		}
-		if strings.ContainsAny(input.value, `/\.`) {
-			return fmt.Errorf("file %s not found", input.value)
-		}
-		return fmt.Errorf("media %q is not an existing file or known media id", input.value)
+	if err := checkMedia(mediaOfFlags(row.Media, row.AltText), existingMedia); err != nil {
+		return err
 	}
 	schedule := record["schedule"]
 	switch {
 	case isQueueSchedule(schedule):
 		row.Queue = true
 	default:
-		if row.ScheduledAt, _, err = parseScheduleFlag(cmd, schedule, timezone); err != nil {
+		if row.ScheduledAt, _, err = timeOfFlag(schedule, timezone); err != nil {
 			return err
 		}
 	}
@@ -278,15 +266,15 @@ func (row *importRow) resolve(cmd *cobra.Command, workspaceID, timezone string, 
 }
 
 func importPost(cmd *cobra.Command, client *api.Client, workspaceID string, row *importRow) error {
-	mediaIDs, err := resolveKnownMedia(cmd, client, workspaceID, resolveMediaInputs(row.Media, row.AltText), row.known)
+	media, err := uploadMedia(cmd, client, workspaceID, mediaOfFlags(row.Media, row.AltText))
 	if err != nil {
 		return err
 	}
 	ctx := api.WithRequestKey(cmd.Context(), row.key)
-	post, err := client.CreatePublication(ctx, api.CreatePublicationInput{
-		WorkspaceID: workspaceID, SourceText: row.Text, Title: cmp.Or(row.Title, firstLineCLI(row.Text), "Untitled post"),
+	post, err := client.AddPublication(ctx, api.NewPublication{
+		WorkspaceID: workspaceID, SourceText: row.Text, Title: cmp.Or(row.Title, openingLine(row.Text), untitledPost),
 		Intent: "post", CreationPreset: "post", ContentProfile: "short_text",
-		SocialAccountIDs: row.AccountIDs, ScheduledAt: row.ScheduledAt, Media: publicationMediaInputs(mediaIDs),
+		SocialAccountIDs: row.AccountIDs, ScheduledAt: row.ScheduledAt, Media: media,
 	})
 	if err != nil {
 		return err
@@ -299,7 +287,7 @@ func importPost(cmd *cobra.Command, client *api.Client, workspaceID string, row 
 	}
 	switch {
 	case row.ScheduledAt != nil:
-		if _, err := client.SchedulePublication(ctx, post.ID, post.Revision); err != nil {
+		if _, err := client.PlanPublication(ctx, post.ID, post.Revision); err != nil {
 			return fmt.Errorf("draft saved, but not scheduled: %w", err)
 		}
 		row.Status = "scheduled"

@@ -1,26 +1,25 @@
-import type { HttpClient } from "../client.js";
-import type { SocialSet } from "../types.js";
+import type { ResolvedSettings, ResolveSettingsInput, SocialSet } from "../api.generated.js";
+import { type HttpClient, segment } from "../client.js";
 
-/** Channel groups (`social-sets` in the API): saved groups of accounts with destination defaults. */
+/** Channel groups. */
 export class SocialSets {
-  constructor(private readonly http: HttpClient) {}
+  readonly #http: HttpClient;
 
-  /** Lists the workspace's channel groups. */
+  constructor(http: HttpClient) {
+    this.#http = http;
+  }
+
   async list(workspaceId: string): Promise<SocialSet[]> {
-    return (await this.http.get("/api/v1/social-sets", {
-      query: { workspace_id: workspaceId },
-    })) as SocialSet[];
+    const query = { workspace_id: workspaceId };
+    return (await this.#http.get<SocialSet[] | null>("/social-sets", { query })) ?? [];
   }
 
-  /** Returns one channel group. */
   async get(id: string): Promise<SocialSet> {
-    return (await this.http.get(`/api/v1/social-sets/${encodeURIComponent(id)}`)) as SocialSet;
+    return this.#http.get(`/social-sets/${segment(id)}`);
   }
 
-  /**
-   * Expands a channel group into account-level defaults. Does not rewrite existing posts; copy the result into the variants you send.
-   */
-  async resolveSettings(input: Record<string, unknown>): Promise<unknown> {
-    return await this.http.post("/api/v1/social-sets/resolve-settings", input);
+  /** The settings a format of one account has, with their choices. */
+  async resolveSettings(input: ResolveSettingsInput): Promise<ResolvedSettings> {
+    return this.#http.post("/social-sets/resolve-settings", input);
   }
 }

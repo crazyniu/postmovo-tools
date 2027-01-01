@@ -85,7 +85,7 @@ func TestAllPagesAreReadInEveryStyleOfTheAPI(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			client, requests := listServer(t, test.answer)
 			var got json.RawMessage
-			if err := client.GetJSON(WithAllPages(t.Context()), test.path, &got); err != nil {
+			if err := client.send(WithAllPages(t.Context()), http.MethodGet, test.path, nil, &got); err != nil {
 				t.Fatal(err)
 			}
 			if string(got) != test.want || *requests != test.requests {
@@ -114,7 +114,7 @@ func TestALongListSurvivesTheRequestLimitAndABrokenPage(t *testing.T) {
 		}
 	})
 	var got []int
-	if err := client.GetJSON(WithAllPages(t.Context()), "/list", &got); err != nil || fmt.Sprint(got) != "[0 1 2]" || *requests != 5 {
+	if err := client.send(WithAllPages(t.Context()), http.MethodGet, "/list", nil, &got); err != nil || fmt.Sprint(got) != "[0 1 2]" || *requests != 5 {
 		t.Errorf("read %v with %d requests: %v", got, *requests, err)
 	}
 
@@ -127,7 +127,7 @@ func TestALongListSurvivesTheRequestLimitAndABrokenPage(t *testing.T) {
 			w.WriteHeader(refusal.status)
 		})
 		var answer *Error
-		if err := client.GetJSON(WithAllPages(t.Context()), "/list", &got); !errors.As(err, &answer) || answer.StatusCode != refusal.status || *requests != 1 {
+		if err := client.send(WithAllPages(t.Context()), http.MethodGet, "/list", nil, &got); !errors.As(err, &answer) || answer.StatusCode != refusal.status || *requests != 1 {
 			t.Errorf("status %d: %v after %d requests", refusal.status, err, *requests)
 		}
 	}
@@ -148,7 +148,7 @@ func TestARepeatedCursorStopsTheList(t *testing.T) {
 				}
 				_, _ = fmt.Fprintf(w, `{"items":[%d],"next_cursor":%q}`, request, cursor)
 			})
-			if err := client.GetJSON(WithAllPages(t.Context()), "/list", new(json.RawMessage)); err == nil || *requests != len(next) {
+			if err := client.send(WithAllPages(t.Context()), http.MethodGet, "/list", nil, new(json.RawMessage)); err == nil || *requests != len(next) {
 				t.Errorf("%s, header %v: %v after %d requests", name, inHeader, err, *requests)
 			}
 		}
@@ -172,7 +172,7 @@ func TestAWrongLaterPageIsNotTheEndOfTheList(t *testing.T) {
 			_, _ = w.Write([]byte(page))
 		})
 		var got json.RawMessage
-		if err := client.GetJSON(WithAllPages(t.Context()), "/list", &got); err == nil {
+		if err := client.send(WithAllPages(t.Context()), http.MethodGet, "/list", nil, &got); err == nil {
 			t.Errorf("%s: read %s", name, got)
 		}
 	}

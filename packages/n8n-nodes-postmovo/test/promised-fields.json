@@ -1,0 +1,147 @@
+{
+  "workspace.getMany": [],
+  "account.getMany": ["workspaceId: resourceLocator, required"],
+  "account.getDestinationOptions": [
+    "workspaceId: resourceLocator, required",
+    "accountId: resourceLocator, required",
+    "regionCode: string",
+    "language: string"
+  ],
+  "account.lookupMentions": [
+    "workspaceId: resourceLocator, required",
+    "accountId: resourceLocator, required",
+    "query: string"
+  ],
+  "account.getProviderReadiness": ["workspaceId: resourceLocator, required"],
+  "socialSet.getMany": ["workspaceId: resourceLocator, required"],
+  "socialSet.get": [
+    "workspaceId: resourceLocator, required",
+    "socialSetId: resourceLocator, required"
+  ],
+  "postingSchedule.getNextAvailableSlot": ["workspaceId: resourceLocator"],
+  "media.getMany": [
+    "workspaceId: resourceLocator, required",
+    "search: string",
+    "limit: number, default 50"
+  ],
+  "media.uploadBinary": [
+    "workspaceId: resourceLocator, required",
+    "binaryPropertyName: string, required, default data",
+    "fileName: string",
+    "mimeType: string",
+    "altText: string",
+    "retentionClass: options, default library, one of library temporary",
+    "assetKind: options, default library, one of brand_asset library",
+    "idempotencyKey: string"
+  ],
+  "post.getMany": [
+    "workspaceId: resourceLocator, required",
+    "status: string",
+    "search: string",
+    "limit: number, default 50"
+  ],
+  "post.create": [
+    "workspaceId: resourceLocator, required",
+    "title: string, required",
+    "sourceText: string, required",
+    "contentProfile: options, default short_text, one of carousel image_post link_share long_video short_text short_video story thread",
+    "creationPreset: options, default post, one of post short_video story thread video",
+    "accountIds: string",
+    "mediaIds: string",
+    "sourceUrl: string",
+    "scheduledAt: dateTime",
+    "randomDelayMinutes: number, default 0",
+    "advancedJson: json, default {}",
+    "idempotencyKey: string"
+  ],
+  "post.get": ["workspaceId: resourceLocator, required", "postId: resourceLocator, required"],
+  "post.update": [
+    "workspaceId: resourceLocator, required",
+    "postId: resourceLocator, required",
+    "expectedRevision: number, required, default 0",
+    "title: string",
+    "sourceText: string",
+    "scheduledAt: dateTime",
+    "advancedJson: json, default {}",
+    "idempotencyKey: string"
+  ],
+  "post.setVariants": [
+    "workspaceId: resourceLocator, required",
+    "postId: resourceLocator, required",
+    "expectedRevision: number, required, default 0",
+    "variantsJson: json, required, default {}",
+    "idempotencyKey: string"
+  ],
+  "post.validate": ["workspaceId: resourceLocator, required", "postId: resourceLocator, required"],
+  "post.schedule": [
+    "workspaceId: resourceLocator, required",
+    "postId: resourceLocator, required",
+    "expectedRevision: number, required, default 0",
+    "idempotencyKey: string"
+  ],
+  "post.cancel": [
+    "workspaceId: resourceLocator, required",
+    "postId: resourceLocator, required",
+    "expectedRevision: number, required, default 0",
+    "idempotencyKey: string"
+  ],
+  "post.publishNow": [
+    "workspaceId: resourceLocator, required",
+    "postId: resourceLocator, required",
+    "expectedRevision: number, required, default 0",
+    "idempotencyKey: string"
+  ],
+  "post.retryFailedVariants": [
+    "workspaceId: resourceLocator, required",
+    "postId: resourceLocator, required",
+    "idempotencyKey: string"
+  ],
+  "post.getEvents": [
+    "workspaceId: resourceLocator, required",
+    "postId: resourceLocator, required",
+    "limit: number, default 50"
+  ],
+  "trackedLink.getMany": [
+    "workspaceId: resourceLocator, required",
+    "search: string",
+    "limit: number, default 50"
+  ],
+  "trackedLink.create": [
+    "workspaceId: resourceLocator, required",
+    "destination: string, required",
+    "title: string",
+    "campaign: string",
+    "tags: string",
+    "expiresAt: dateTime",
+    "nextDestination: string",
+    "switchAt: dateTime",
+    "targetsJson: json, default []",
+    "idempotencyKey: string"
+  ],
+  "trackedLink.update": [
+    "workspaceId: resourceLocator, required",
+    "linkId: resourceLocator, required",
+    "revision: number, required, default 0",
+    "status: options, default active, one of active archived paused",
+    "destination: string, required",
+    "title: string",
+    "campaign: string",
+    "tags: string",
+    "expiresAt: dateTime",
+    "nextDestination: string",
+    "switchAt: dateTime",
+    "targetsJson: json, default []"
+  ],
+  "trackedLink.getQrCode": [
+    "workspaceId: resourceLocator, required",
+    "linkId: resourceLocator, required",
+    "format: options, default png, one of png svg"
+  ],
+  "trackedLink.getReport": [
+    "workspaceId: resourceLocator, required",
+    "linkId: resourceLocator",
+    "postId: resourceLocator",
+    "days: options, default 30, one of 30 365 7 90"
+  ],
+  "job.get": ["jobId: string, required"]
+}

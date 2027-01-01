@@ -14,13 +14,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
-	"github.com/openpost/cli/internal/config"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/config"
 )
 
-func newQueueCmd() *cobra.Command {
+func queueCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "queue", Short: "See, pause and resume each channel's queue"}
-	cmd.AddCommand(newQueueStatusCmd(), newQueueSwitchCmd("pause", "Stop a channel from publishing; its posts keep their order"), newQueueSwitchCmd("resume", "Start a paused channel again"))
+	cmd.AddCommand(queueStatusCommand(), queueSwitchCommand("pause", "Stop a channel from publishing; its posts keep their order"), queueSwitchCommand("resume", "Start a paused channel again"))
 	return cmd
 }
 
@@ -37,16 +37,16 @@ type queueItems[T any] struct {
 	Items []T `json:"items"`
 }
 
-func newQueueStatusCmd() *cobra.Command {
+func queueStatusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "status", Short: "List queued posts and pauses per channel", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
 			ctx, query := cmd.Context(), url.Values{"workspace_id": {workspaceID}}
-			accounts, err := client.ListAccounts(ctx, workspaceID)
+			accounts, err := client.Channels(ctx, workspaceID)
 			if err != nil {
 				return err
 			}
@@ -77,18 +77,18 @@ func newQueueStatusCmd() *cobra.Command {
 				pausedAt, isPaused := paused[account.ID]
 				rows[i] = queueStatus{AccountID: account.ID, Slug: account.Slug, Platform: account.Platform, Queued: queued[account.ID], Paused: isPaused, PausedAt: pausedAt}
 			}
-			return printList(cfg, rows, []string{"ID", "SLUG", "PLATFORM", "QUEUED", "PAUSED"}, emptyAccountsMessage("", cfg.Instance), func(row queueStatus) []string {
-				return []string{row.AccountID, emptyDash(row.Slug), row.Platform, strconv.Itoa(row.Queued), yesNo(row.Paused)}
+			return showList(cfg, rows, []string{"ID", "SLUG", "PLATFORM", "QUEUED", "PAUSED"}, noChannelsYet("", cfg.Instance), func(row queueStatus) []string {
+				return []string{row.AccountID, orDash(row.Slug), row.Platform, strconv.Itoa(row.Queued), yesOrNo(row.Paused)}
 			})
 		},
 	}
 }
 
-func newQueueSwitchCmd(action, short string) *cobra.Command {
+func queueSwitchCommand(action, short string) *cobra.Command {
 	return &cobra.Command{
 		Use: action + " <account>", Short: short, Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -114,18 +114,20 @@ func newQueueSwitchCmd(action, short string) *cobra.Command {
 			if state.NotMoved > 0 {
 				message += fmt.Sprintf(" %d post(s) could not get a new time.", state.NotMoved)
 			}
-			return printerFrom(cfg).Resultf(raw, "%s", message)
+			return writerOf(cfg).Done(raw, "%s", message)
 		},
 	}
 }
 
+var errAccountRequired = errors.New("an account is required")
+
 func resolveAccount(cmd *cobra.Command, client *api.Client, workspaceID, selector string) (string, error) {
-	ids, _, err := resolveAccounts(cmd, client, workspaceID, []string{selector})
+	ids, _, err := channelsNamed(cmd, client, workspaceID, []string{selector})
 	if err != nil {
 		return "", err
 	}
 	if len(ids) == 0 {
-		return "", fmt.Errorf("an account is required")
+		return "", errAccountRequired
 	}
 	return ids[0], nil
 }
@@ -157,15 +159,15 @@ func isQueueSchedule(raw string) bool {
 	}
 }
 
-func readPostTime(cmd *cobra.Command, cfg *config.Runtime, raw, timezone string) (postTime, error) {
+func readPostTime(cfg *config.Settings, raw, timezone string) (postTime, error) {
 	if isQueueSchedule(raw) {
 		return postTime{queue: true}, nil
 	}
-	at, label, err := parseScheduleFlag(cmd, raw, timezone)
+	at, source, err := timeOfFlag(raw, timezone)
 	if err != nil {
 		return postTime{}, err
 	}
-	return postTime{at: at}, confirmNaturalSchedule(cfg.Yes, at, label)
+	return postTime{at: at}, askAboutTime(cfg, at, source)
 }
 
 // plan schedules or queues a post that was just created and reads it back.
@@ -176,28 +178,28 @@ func (when postTime) plan(createCtx context.Context, cmd *cobra.Command, client 
 			return nil, fmt.Errorf("draft created (post %s), but adding it to the queue failed: %w\nTry again: postmovo post queue %s\nDo not create the post again; that makes another draft", post.ID, err, post.ID)
 		}
 	case when.at != nil:
-		if _, err := client.SchedulePublication(createCtx, post.ID, post.Revision); err != nil {
+		if _, err := client.PlanPublication(createCtx, post.ID, post.Revision); err != nil {
 			return nil, fmt.Errorf("draft created (post %s), but scheduling failed: %w\nRetry scheduling the existing post: postmovo post schedule %s --at %s\nDo not create the post again; that makes another draft", post.ID, err, post.ID, when.at.Format(time.RFC3339Nano))
 		}
 	default:
 		return post, nil
 	}
-	planned, err := client.GetPublication(cmd.Context(), post.ID)
+	planned, err := client.ReadPublication(cmd.Context(), post.ID)
 	if err != nil {
 		return nil, fmt.Errorf("post %s created and scheduling accepted, but fetching its status failed: %w\nCheck it with: postmovo post view %s", post.ID, err, post.ID)
 	}
 	return planned, nil
 }
 
-func newPostQueueCmd() *cobra.Command {
+func postQueueCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "queue <post-id>", Short: "Give a post the next free time in each channel's queue", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
-			current, err := client.GetPublication(cmd.Context(), args[0])
+			current, err := client.ReadPublication(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
@@ -210,19 +212,19 @@ func newPostQueueCmd() *cobra.Command {
 	}
 }
 
-func printQueueTimes(cfg *config.Runtime, raw any, queued *queuedPost) error {
+func printQueueTimes(cfg *config.Settings, raw any, queued *queuedPost) error {
 	rows := make([][]string, len(queued.Destinations))
 	for i, destination := range queued.Destinations {
 		rows[i] = []string{destination.AccountID, destination.ScheduledAt}
 	}
-	return printerFrom(cfg).ResultTable(raw, []string{"ACCOUNT", "SCHEDULED"}, rows)
+	return writerOf(cfg).ResultRows(raw, []string{"ACCOUNT", "SCHEDULED"}, rows)
 }
 
 // queueNewPost adds a post that was just created to the queue. Adding takes no
 // request key, so the post is read first: a request that is sent again leaves
 // one that already has its times alone.
 func queueNewPost(cmd *cobra.Command, client *api.Client, postID string) error {
-	post, err := client.GetPublication(cmd.Context(), postID)
+	post, err := client.ReadPublication(cmd.Context(), postID)
 	if err != nil || post.Status != "draft" {
 		return err
 	}
@@ -296,12 +298,12 @@ func queuePost(cmd *cobra.Command, client *api.Client, post *api.Publication) (a
 	return api.Call[queuedPost](cmd.Context(), client, http.MethodPost, "/publications/"+url.PathEscape(post.ID)+"/queue", nil, map[string]int{"expected_revision": post.Revision})
 }
 
-func newPostUnpublishCmd() *cobra.Command {
+func postUnpublishCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "unpublish <post-id> <account>", Short: "Delete a published post from its network", Args: cobra.ExactArgs(2),
 		Long: "Delete a published post from one network. PostMovo keeps its record. Not every network allows this, and it cannot be undone.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -309,25 +311,20 @@ func newPostUnpublishCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ok, err := confirmMutation(cfg, fmt.Sprintf("Delete post %s from %s for good?", args[0], args[1]))
-			if err != nil {
+			if err := askYes(cfg, fmt.Sprintf("Delete post %s from %s for good?", args[0], args[1])); err != nil {
 				return err
-			}
-			if !ok {
-				printerFrom(cfg).Printf("Canceled.")
-				return nil
 			}
 			raw, deletion, err := api.Call[api.NetworkDeletion](cmd.Context(), client, http.MethodPost,
 				"/publications/"+url.PathEscape(args[0])+"/renditions/"+url.PathEscape(accountID)+"/network-deletion", nil, nil)
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(raw, "Deletion: %s. See the result with: postmovo post view %s --json", emptyDash(deletion.State), args[0])
+			return writerOf(cfg).Done(raw, "Deletion: %s. See the result with: postmovo post view %s --json", orDash(deletion.State), args[0])
 		},
 	}
 }
 
-func newPostPinCmd(pinned bool) *cobra.Command {
+func postPinCommand(pinned bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "pin <post-id> <account>", Short: "Pin a published post on its network", Args: cobra.ExactArgs(2),
 		Long: "Pin a published post to the top of its profile, site or channel. Works on Mastodon, Bluesky, WordPress, Discord and Telegram. On Bluesky the new pin replaces the old one.",
@@ -338,7 +335,7 @@ func newPostPinCmd(pinned bool) *cobra.Command {
 		done = "%s is no longer pinned on %s."
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		cfg, client, workspaceID, err := workspaceRuntime(cmd)
+		cfg, client, workspaceID, err := signedInWorkspace(cmd)
 		if err != nil {
 			return err
 		}
@@ -351,7 +348,7 @@ func newPostPinCmd(pinned bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return printerFrom(cfg).Resultf(raw, done, args[0], args[1])
+		return writerOf(cfg).Done(raw, done, args[0], args[1])
 	}
 	return cmd
 }

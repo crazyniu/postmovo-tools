@@ -2,180 +2,223 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
-	"strconv"
+	"slices"
 	"strings"
 
-	"github.com/openpost/cli/internal/api"
 	"github.com/spf13/cobra"
+
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/config"
 )
 
-// Inbox commands retain the complete server response, including native subject,
-// moderation and operation metadata. Provider writes remain durable jobs.
-func newInboxCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "inbox", Short: "Read and act on comments, incoming mentions and business reviews"}
-	cmd.AddCommand(newInboxListCmd(), newInboxGetCmd(), newInboxRefreshCmd(), newInboxReadCmd(), newInboxStateCmd(), newInboxActionCmd())
+func inboxCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use: "inbox", Short: "Read and answer comments, mentions and reviews",
+		Long: "Read and answer comments, mentions and reviews. Every answer is JSON.",
+	}
+	cmd.AddCommand(inboxListCommand(), inboxGetCommand(), inboxRefreshCommand(), inboxMarkReadCommand(), inboxStateCommand(), inboxActCommand())
 	return cmd
 }
 
-type inboxRequest func(*cobra.Command, *api.Client, string) (json.RawMessage, error)
-
-func runInboxRequest(request inboxRequest) func(*cobra.Command, []string) error {
-	return func(cmd *cobra.Command, _ []string) error {
-		cfg, client, workspace, err := workspaceRuntime(cmd)
-		if err != nil {
-			return err
-		}
-		result, err := request(cmd, client, workspace)
-		if err != nil {
-			return err
-		}
-		if len(result) == 0 {
-			result = json.RawMessage(`{"updated":true}`)
-		}
-		return printerFrom(cfg).PrintJSON(result)
+// printInbox prints an answer as it came, also without --json.
+func printInbox(cfg *config.Settings, answer json.RawMessage) error {
+	if len(answer) == 0 || string(answer) == "{}" {
+		return writerOf(cfg).JSON(map[string]bool{"updated": true})
 	}
+	return writerOf(cfg).JSON(answer)
 }
 
-func inboxFilterFlags(cmd *cobra.Command) {
-	cmd.Flags().String("kind", "", "comment, mention or review; omit for all")
-	cmd.Flags().String("account-id", "", "connected account ID")
-	cmd.Flags().String("platform", "", "filter by provider")
-	cmd.Flags().String("post-id", "", "filter by a PostMovo post, excluding unrelated native activity")
-	cmd.Flags().Bool("archived", false, "read archived items instead of active items")
+type inboxChoice struct {
+	kind, accountID, platform, postID string
+	archived                          bool
 }
 
-func inboxFilters(cmd *cobra.Command, workspace string) (map[string]any, error) {
-	filters := map[string]any{"workspace_id": workspace}
-	for _, flag := range []string{"kind", "account-id", "platform", "post-id"} {
-		value, _ := cmd.Flags().GetString(flag)
-		if flag == "kind" && value != "" && value != "comment" && value != "mention" && value != "review" {
-			return nil, fmt.Errorf("--kind must be comment, mention or review")
-		}
-		if value != "" {
-			key := strings.ReplaceAll(flag, "-", "_")
-			if flag == "post-id" {
-				key = "publication_id"
+func (f *inboxChoice) addFlags(cmd *cobra.Command) {
+	flags := cmd.Flags()
+	flags.StringVar(&f.kind, "kind", "", "only one kind: comment, mention or review")
+	flags.StringVar(&f.accountID, "account-id", "", "only one account, by its ID")
+	flags.StringVar(&f.platform, "platform", "", "only one network")
+	flags.StringVar(&f.postID, "post-id", "", "only what belongs to one post")
+	flags.BoolVar(&f.archived, "archived", false, "the archived items instead of the others")
+}
+
+func (f *inboxChoice) check() error {
+	return oneOf("--kind", f.kind, "comment", "mention", "review")
+}
+
+// oneOf refuses a value that is not in the list. An empty one is not checked.
+func oneOf(flag, value string, choices ...string) error {
+	if value == "" || slices.Contains(choices, value) {
+		return nil
+	}
+	return fmt.Errorf("%s must be one of: %s", flag, strings.Join(choices, ", "))
+}
+
+func inboxListCommand() *cobra.Command {
+	var filters inboxChoice
+	var unread bool
+	var limit int
+	var cursor string
+	cmd := &cobra.Command{
+		Use: "list", Short: "List what people wrote, the newest first", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := filters.check(); err != nil {
+				return err
 			}
-			filters[key] = value
-		}
+			if limit < 1 || limit > 100 {
+				return errors.New("--limit must be from 1 to 100")
+			}
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
+			}
+			ctx, limit := listPages(cmd, limit)
+			query := pageQuery(map[string]string{
+				"workspace_id": workspaceID, "kind": filters.kind, "account_id": filters.accountID, "platform": filters.platform,
+				"publication_id": filters.postID, "cursor": cursor,
+			}, limit, 0)
+			if filters.archived {
+				query.Set("archived", "true")
+			}
+			if unread {
+				query.Set("unread_only", "true")
+			}
+			raw, _, err := api.Call[struct{}](ctx, client, http.MethodGet, "/engagement", query, nil)
+			if err != nil {
+				return err
+			}
+			return writerOf(cfg).JSON(raw)
+		},
 	}
-	filters["archived"], _ = cmd.Flags().GetBool("archived")
-	return filters, nil
-}
-
-func newInboxListCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "list", Short: "Read stored Inbox items and feed health, without provider calls", Args: cobra.NoArgs}
-	inboxFilterFlags(cmd)
-	cmd.Flags().Bool("unread", false, "only unread items")
-	cmd.Flags().Int("limit", 50, "page size, from 1 to 100")
-	cmd.Flags().String("cursor", "", "next_cursor from the previous response")
+	filters.addFlags(cmd)
+	cmd.Flags().BoolVar(&unread, "unread", false, "only what nobody has read")
+	cmd.Flags().IntVar(&limit, "limit", 50, "how many items to list, from 1 to 100")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "next_cursor of the page before")
 	addAllPagesFlag(cmd)
-	cmd.RunE = runInboxRequest(func(cmd *cobra.Command, client *api.Client, workspace string) (json.RawMessage, error) {
-		filters, err := inboxFilters(cmd, workspace)
-		if err != nil {
-			return nil, err
-		}
-		limit, _ := cmd.Flags().GetInt("limit")
-		if limit < 1 || limit > 100 {
-			return nil, fmt.Errorf("--limit must be from 1 to 100")
-		}
-		query := url.Values{}
-		for key, value := range filters {
-			query.Set(key, fmt.Sprint(value))
-		}
-		ctx, size := listPages(cmd, limit)
-		query.Set("limit", strconv.Itoa(size))
-		cursor, _ := cmd.Flags().GetString("cursor")
-		query.Set("cursor", cursor)
-		unread, _ := cmd.Flags().GetBool("unread")
-		query.Set("unread_only", strconv.FormatBool(unread))
-		var result json.RawMessage
-		err = client.GetJSON(ctx, "/api/v1/engagement?"+query.Encode(), &result)
-		return result, err
-	})
 	return cmd
 }
 
-func newInboxGetCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "get <item-id>", Short: "Read an Inbox item, native context and review reply receipt", Args: cobra.ExactArgs(1)}
-	cmd.RunE = runInboxRequest(func(cmd *cobra.Command, client *api.Client, workspace string) (json.RawMessage, error) {
-		var result json.RawMessage
-		err := client.GetJSON(cmd.Context(), "/api/v1/engagement/"+url.PathEscape(cmd.Flags().Args()[0])+"?workspace_id="+url.QueryEscape(workspace), &result)
-		return result, err
-	})
-	return cmd
-}
-
-func newInboxRefreshCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "refresh", Short: "Queue durable collection for enabled accounts", Args: cobra.NoArgs}
-	cmd.RunE = runInboxRequest(func(cmd *cobra.Command, client *api.Client, workspace string) (json.RawMessage, error) {
-		var result json.RawMessage
-		err := client.PostJSON(cmd.Context(), "/api/v1/engagement/refresh", map[string]string{"workspace_id": workspace}, &result)
-		return result, err
-	})
-	return cmd
-}
-
-func newInboxReadCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "mark-read", Short: "Mark every matching unread item read across all pages", Args: cobra.NoArgs}
-	inboxFilterFlags(cmd)
-	cmd.RunE = runInboxRequest(func(cmd *cobra.Command, client *api.Client, workspace string) (json.RawMessage, error) {
-		filters, err := inboxFilters(cmd, workspace)
-		if err != nil {
-			return nil, err
-		}
-		var result json.RawMessage
-		err = client.PostJSON(cmd.Context(), "/api/v1/engagement/read", filters, &result)
-		return result, err
-	})
-	return cmd
-}
-
-func newInboxStateCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "state <item-id>...", Short: "Update shared Workspace read and archive state", Args: cobra.RangeArgs(1, 100)}
-	cmd.Flags().Bool("read", false, "mark read, or --read=false to mark unread")
-	cmd.Flags().Bool("archived", false, "archive, or --archived=false to reopen")
-	cmd.RunE = runInboxRequest(func(cmd *cobra.Command, client *api.Client, workspace string) (json.RawMessage, error) {
-		body := map[string]any{"workspace_id": workspace, "ids": cmd.Flags().Args()}
-		for _, flag := range []string{"read", "archived"} {
-			if cmd.Flags().Changed(flag) {
-				body[flag], _ = cmd.Flags().GetBool(flag)
+func inboxGetCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "get <item-id>", Short: "Show one item", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
 			}
-		}
-		if len(body) == 2 {
-			return nil, fmt.Errorf("--read or --archived is required")
-		}
-		var result json.RawMessage
-		err := client.PostJSON(cmd.Context(), "/api/v1/engagement/state", body, &result)
-		return result, err
-	})
+			raw, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodGet, "/engagement/"+url.PathEscape(args[0]), url.Values{"workspace_id": {workspaceID}}, nil)
+			if err != nil {
+				return err
+			}
+			return printInbox(cfg, raw)
+		},
+	}
+}
+
+// writeInbox sends an order to the inbox and prints the answer.
+func writeInbox(cmd *cobra.Command, path string, body map[string]any) error {
+	cfg, client, workspaceID, err := signedInWorkspace(cmd)
+	if err != nil {
+		return err
+	}
+	body["workspace_id"] = workspaceID
+	raw, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPost, "/engagement/"+path, nil, body)
+	if err != nil {
+		return err
+	}
+	return printInbox(cfg, raw)
+}
+
+func inboxRefreshCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "refresh", Short: "Ask the networks for new items now", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return writeInbox(cmd, "refresh", map[string]any{}) },
+	}
+}
+
+func inboxMarkReadCommand() *cobra.Command {
+	var filters inboxChoice
+	cmd := &cobra.Command{
+		Use: "mark-read", Short: "Mark every item that fits as read", Args: cobra.NoArgs,
+		Long: "Mark every item that fits the flags as read, on all pages. Without a flag that is the whole inbox of the workspace.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := filters.check(); err != nil {
+				return err
+			}
+			body := map[string]any{}
+			for name, value := range map[string]string{"kind": filters.kind, "account_id": filters.accountID, "platform": filters.platform, "publication_id": filters.postID} {
+				if value != "" {
+					body[name] = value
+				}
+			}
+			if filters.archived {
+				body["archived"] = true
+			}
+			return writeInbox(cmd, "read", body)
+		},
+	}
+	filters.addFlags(cmd)
 	return cmd
 }
 
-func newInboxActionCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "act <item-id>", Short: "Queue a supported reply or moderation action", Args: cobra.ExactArgs(1), Long: "Queue an action supported by the item's can_* capabilities. For a Google review, reply replaces the owner reply and delete_reply removes only that reply. Reviews cannot be deleted. Inspect the returned job and the item's moderation state before replacing a review reply again. Reuse --operation-id only for the same intent."}
-	cmd.Flags().String("action", "reply", "reply, comment, delete_reply, hide, unhide, delete, like or unlike")
-	cmd.Flags().String("message", "", "reply text; Google owner replies allow 4096 UTF-8 bytes")
-	cmd.Flags().String("operation-id", "", "stable ID for this exact intent, required for safe retries")
+func inboxStateCommand() *cobra.Command {
+	var read, archived bool
+	cmd := &cobra.Command{
+		Use: "state <item-id>...", Short: "Mark items as read or unread, archive them or bring them back", Args: cobra.RangeArgs(1, 100),
+		Example: "postmovo inbox state item-1 item-2 --read\npostmovo inbox state item-1 --archived=false",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			body := map[string]any{"ids": args}
+			for name, value := range map[string]bool{"read": read, "archived": archived} {
+				if cmd.Flags().Changed(name) {
+					body[name] = value
+				}
+			}
+			if len(body) == 1 {
+				return errors.New("pass --read or --archived")
+			}
+			return writeInbox(cmd, "state", body)
+		},
+	}
+	cmd.Flags().BoolVar(&read, "read", false, "mark as read; --read=false marks as unread")
+	cmd.Flags().BoolVar(&archived, "archived", false, "archive; --archived=false brings back")
+	return cmd
+}
+
+func inboxActCommand() *cobra.Command {
+	var action, message, operationID string
+	actions := []string{"reply", "comment", "delete_reply", "hide", "unhide", "delete", "like", "unlike"}
+	cmd := &cobra.Command{
+		Use: "act <item-id>", Short: "Reply to an item, like, hide or delete it on its network", Args: cobra.ExactArgs(1),
+		Long: "Reply to an item, like, hide or delete it on its network. --operation-id is a name you choose for this action. Repeat the command with the same name when you do not know whether it worked: it is not done twice.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if action == "" {
+				return errors.New("--action is required")
+			}
+			if err := oneOf("--action", action, actions...); err != nil {
+				return err
+			}
+			if len(operationID) < 1 || len(operationID) > 128 {
+				return errors.New("--operation-id must be from 1 to 128 characters long")
+			}
+			body := map[string]any{"action": action, "client_operation_id": operationID}
+			if action == "reply" || action == "comment" {
+				if strings.TrimSpace(message) == "" {
+					return fmt.Errorf("--message is required for %s", action)
+				}
+			}
+			if message != "" {
+				body["message"] = message
+			}
+			return writeInbox(cmd, url.PathEscape(args[0])+"/actions", body)
+		},
+	}
+	cmd.Flags().StringVar(&action, "action", "reply", "what to do: "+strings.Join(actions, ", "))
+	cmd.Flags().StringVar(&message, "message", "", "text of a reply or comment")
+	cmd.Flags().StringVar(&operationID, "operation-id", "", "name of this action, so that repeating it is safe")
 	_ = cmd.MarkFlagRequired("operation-id")
-	cmd.RunE = runInboxRequest(func(cmd *cobra.Command, client *api.Client, workspace string) (json.RawMessage, error) {
-		action, _ := cmd.Flags().GetString("action")
-		if !map[string]bool{"reply": true, "delete_reply": true, "hide": true, "unhide": true, "comment": true, "delete": true, "like": true, "unlike": true}[action] {
-			return nil, fmt.Errorf("unsupported --action")
-		}
-		message, _ := cmd.Flags().GetString("message")
-		operation, _ := cmd.Flags().GetString("operation-id")
-		if strings.TrimSpace(operation) == "" || len(operation) > 128 {
-			return nil, fmt.Errorf("--operation-id must have 1 to 128 bytes")
-		}
-		if (action == "reply" || action == "comment") && strings.TrimSpace(message) == "" {
-			return nil, fmt.Errorf("--message is required for %s", action)
-		}
-		var result json.RawMessage
-		err := client.PostJSON(cmd.Context(), "/api/v1/engagement/"+url.PathEscape(cmd.Flags().Args()[0])+"/actions", map[string]any{"workspace_id": workspace, "action": action, "message": message, "client_operation_id": operation}, &result)
-		return result, err
-	})
 	return cmd
 }

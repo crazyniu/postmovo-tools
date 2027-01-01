@@ -1,220 +1,67 @@
-# PostMovo CLI
+# PostMovo command line
 
-Command-line client for a running PostMovo instance.
+`postmovo` works with posts, channels, media, the Inbox and numbers from a terminal or a script. `postmovo-mcp` connects AI tools that start a program on your computer. Both are written in Go. Most people install them [with npm or a download](https://postmovo.com/docs/automate/cli).
+
+## Sign in
+
+```sh
+postmovo auth login
+```
+
+The browser opens, you agree, and the key goes into the keyring of your system. On a server without a browser:
+
+```sh
+postmovo auth login --device
+printf '%s\n' "$KEY" | postmovo auth login --with-token
+```
+
+In CI nothing is stored: set `POSTMOVO_TOKEN` and `POSTMOVO_WORKSPACE`. For a PostMovo of your own add its address: `postmovo auth login https://social.example.com`.
+
+## From a draft to a published post
+
+```sh
+postmovo workspace use "My team"
+postmovo account list
+postmovo post create --content "We are live." --media kite.jpg --media-alt "A red kite" --accounts x,linkedin
+postmovo post validate <post-id>
+postmovo post schedule <post-id> --at "tomorrow 9am"
+```
+
+`post create` saves a draft unless `--schedule` names a time. `--at next-slot` takes the next free time in the queue, `post publish-now` does not wait.
+
+```sh
+postmovo post view <post-id>
+postmovo post wait <post-id>
+postmovo post retry <post-id> x
+```
+
+`post view` shows how each channel is doing, `post wait` waits for the result, and `post retry` sends the post again only on the channel you name.
+
+## In scripts
+
+- `--json` prints the answer as JSON, `--quiet` only errors, `--yes` answers every question with yes.
+- The exit code is 0 when the command worked and 1 when it did not. Errors go to standard error.
+- `--request-id` names a new post, so that running the command again makes no second one.
+
+| Variable                    | Stands for                                  |
+| --------------------------- | ------------------------------------------- |
+| `POSTMOVO_TOKEN`            | `--token`                                   |
+| `POSTMOVO_WORKSPACE`        | `--workspace`                               |
+| `POSTMOVO_INSTANCE`         | `--instance`                                |
+| `POSTMOVO_PROFILE`          | `--profile`                                 |
+| `POSTMOVO_OUTPUT_JSON`      | `--json`                                    |
+| `POSTMOVO_QUIET`            | `--quiet`                                   |
+| `POSTMOVO_YES`              | `--yes`                                     |
+| `POSTMOVO_CONFIG_DIR`       | the folder of the settings                  |
+| `POSTMOVO_INSECURE_STORAGE` | keeps the key in a file, not in the keyring |
+
+A flag counts more than its variable, and a variable more than the profile. All commands: `postmovo --help` or the [reference](https://postmovo.com/docs/automate/cli/reference).
 
 ## Build
 
-From the repository root:
-
 ```sh
-cd apps/cli && go build ./cmd/postmovo
+go build -o postmovo ./cmd/postmovo
+go test ./...
 ```
 
-The binary is written to `apps/cli/postmovo`.
-
-## Install
-
-During development, install into your Go bin directory:
-
-```sh
-cd apps/cli && go install ./cmd/postmovo ./cmd/postmovo-mcp
-```
-
-Add `$(go env GOPATH)/bin` to your `PATH` if it is not already there.
-
-## Quickstart
-
-Add an instance profile:
-
-```sh
-postmovo instance add local http://localhost:8080
-postmovo instance use local
-postmovo instance health
-```
-
-Hosted profiles are not rewritten automatically. To move a profile that points
-exactly to the former Hosted address, replace that named profile explicitly:
-
-```sh
-postmovo instance add hosted https://app.postmovo.com
-postmovo instance use hosted
-postmovo auth login https://app.postmovo.com
-```
-
-Use your existing profile name in place of `hosted`. Self-hosted profiles are
-unchanged.
-
-Log in with the browser device flow:
-
-```sh
-postmovo auth login http://localhost:8080
-```
-
-For headless shells, print the verification URL and code without opening a browser:
-
-```sh
-postmovo auth login http://localhost:8080 --device
-```
-
-For automation, pass an existing API token through stdin:
-
-```sh
-printf '%s\n' "$POSTMOVO_TOKEN" | postmovo auth login http://localhost:8080 --with-token
-```
-
-Select a workspace:
-
-```sh
-postmovo workspace list
-postmovo workspace use personal
-```
-
-## Account and media commands
-
-List, rename, and disconnect connected social accounts:
-
-```sh
-postmovo account list
-postmovo account list --platform x
-postmovo account rename x --slug main-x
-postmovo account disconnect <account-id> --yes
-```
-
-`account connect` prints a one-time link where the owner of a new channel signs
-in at the network; provider credentials stay on the server. Add `--wait` to wait
-for the result. Running it again for the same channel reconnects it.
-
-See what a network accepts, and look up its boards, playlists or channels:
-
-```sh
-postmovo account settings x
-postmovo account options youtube youtube_playlists --search launch
-postmovo account create-option pinterest pinterest_boards "Winter recipes"
-```
-
-Pin a published post, see who follows a channel, and run a Discord server's
-events and roles:
-
-```sh
-postmovo post pin <post-id> bluesky
-postmovo analytics audience instagram
-postmovo discord events community
-```
-
-List commands return one page; `--all` reads every page. Send any other request
-of the API with `postmovo api`:
-
-```sh
-postmovo api list webhook
-postmovo api GET /publications -q workspace_id={workspace_id} --all
-```
-
-Upload and list workspace media:
-
-```sh
-postmovo media upload ./image.png --alt "Product screenshot"
-postmovo media list --limit 25
-```
-
-`postmovo post view <id>` includes destination-specific variants. Replace source
-attachments with repeatable or comma-separated `--media` values on `post update`,
-or use `--media ''` to clear them.
-
-## Account targeting
-
-Use `account list` to see account IDs, slugs, and platform selectors. Pass
-`--accounts` when a post or thread should have destinations. If
-`--accounts` is omitted, the item is created as a draft with no destinations.
-
-## Posting
-
-Create a draft:
-
-```sh
-postmovo post create --content "Hello from PostMovo" --accounts x --workspace personal
-postmovo post create --content "Draft without destinations yet"
-```
-
-Schedule a post with natural language or RFC3339:
-
-```sh
-postmovo post create --content "Launch note" --accounts x,linkedin --schedule "tomorrow 2pm"
-postmovo post create --content "Launch note" --accounts x --schedule 2026-06-20T14:00:00Z
-```
-
-Give the post the next free time in each account's own queue:
-
-```sh
-postmovo post create --content "Launch note" --accounts x --schedule next-slot
-postmovo thread create ./thread.md --accounts x,linkedin --schedule next-slot
-```
-
-List and inspect posts:
-
-```sh
-postmovo post list --status scheduled --limit 20
-postmovo post view <post-id>
-```
-
-Create a thread from markdown segments separated by `---` lines:
-
-```sh
-postmovo thread create ./thread.md --accounts x --schedule "next monday 9am"
-```
-
-## Rich posts
-
-Use `post create` with `--content-profile` for platform-specific post types and media workflows:
-
-```sh
-postmovo post create --content-profile link_share --accounts linkedin --url https://postmovo.com --content "Launch notes"
-postmovo post create --content-profile short_video --accounts youtube,tiktok --video-title "Short title" --video-description "YouTube description" --caption "TikTok caption" --media ./short.mp4
-postmovo post create --content-profile long_video --accounts youtube --video-title "Full walkthrough" --video-description "Long-form description" --privacy private --media ./walkthrough.mp4 --schedule next-slot
-postmovo post schedule post_123 --at "tomorrow 9am"
-```
-
-Times like `tomorrow 9am` follow the workspace clock. A delay like `in 2 hours` counts elapsed time. If the clock skips your chosen time, pick another time. When an hour repeats, give a timestamp with an offset to choose which occurrence you mean.
-
-YouTube asks for your approval of every upload: a video you schedule or publish from here goes out once you approve it in PostMovo.
-
-Continue the same post lifecycle without dropping to raw HTTP:
-
-```sh
-postmovo post update post_123 --title "Final launch" --schedule "Friday 10am"
-postmovo post variants post_123 --file ./variants.json
-postmovo post reply variant_123 --body "Follow-up" --at "tomorrow 9am"
-postmovo post comments variant_123
-postmovo post reply-comment '<opaque-comment-id>' --body "Thanks!"
-postmovo post hide-comment '<opaque-comment-id>'
-postmovo post delete-comment '<opaque-comment-id>' --confirm
-```
-
-## Diagnostics
-
-```sh
-postmovo auth status
-postmovo doctor
-postmovo instance diagnostics --deployment docker-compose --provider youtube --logs-file ./postmovo.log --json
-postmovo auth token list
-postmovo completion bash
-postmovo --version
-```
-
-## MCP stdio proxy
-
-`postmovo-mcp` lets desktop MCP clients talk to the same authenticated remote
-`/mcp` endpoint using the active CLI profile and token. Configure an instance
-and log in with `postmovo` first, then point the MCP client at:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/getpostmovo/postmovo/main/scripts/install-cli.sh | sh -s -- --with-mcp
-postmovo auth login https://your-postmovo-host.example
-postmovo-mcp --profile local
-```
-
-You can also pass `--instance` and `--token` directly for automation.
-
-The proxy writes standard newline-delimited MCP JSON on stdout, accepts the same
-format on stdin, and keeps legacy `Content-Length` framing for older desktop
-clients. It also forwards the protocol version negotiated during initialization
-to the remote Streamable HTTP endpoint.
+MIT. See [LICENSE](./LICENSE).

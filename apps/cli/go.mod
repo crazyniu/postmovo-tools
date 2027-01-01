@@ -1,4 +1,4 @@
-module github.com/openpost/cli
+module github.com/postmovo/postmovo/apps/cli
 
 go 1.27.5
 

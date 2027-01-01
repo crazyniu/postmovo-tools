@@ -104,7 +104,7 @@ jobs:
           exit 1
       - name: Publish new versions
         run: |
-          for directory in packages/cli packages/sdk packages/n8n-nodes-openpost; do
+          for directory in packages/cli packages/sdk packages/n8n-nodes-postmovo; do
             name=$(jq -r .name "$directory/package.json")
             version=$(jq -r .version "$directory/package.json")
             status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")

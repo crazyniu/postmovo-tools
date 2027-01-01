@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 type discordEvent struct {
@@ -25,16 +25,16 @@ type discordEvent struct {
 	URL        string `json:"url"`
 }
 
-func newDiscordCmd() *cobra.Command {
+func discordCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "discord", Short: "Run the events and member roles of a Discord server",
 		Long: "Run the events and member roles of a Discord server. The account must be connected with the PostMovo bot, not with a webhook.",
 	}
 	event := &cobra.Command{Use: "event", Short: "Create, change and delete events"}
-	event.AddCommand(newDiscordEventSaveCmd(false), newDiscordEventSaveCmd(true), newDiscordEventDeleteCmd())
+	event.AddCommand(discordEventSaveCommand(false), discordEventSaveCommand(true), discordEventDeleteCommand())
 	role := &cobra.Command{Use: "role", Short: "Give a member a role, or take it away"}
-	role.AddCommand(newDiscordRoleCmd(true), newDiscordRoleCmd(false))
-	cmd.AddCommand(newDiscordEventsCmd(), event, newDiscordRolesCmd(), role)
+	role.AddCommand(discordRoleCommand(true), discordRoleCommand(false))
+	cmd.AddCommand(discordEventsCommand(), event, discordRolesCommand(), role)
 	return cmd
 }
 
@@ -42,11 +42,11 @@ func discordPath(accountID, rest string) string {
 	return "/accounts/" + url.PathEscape(accountID) + "/discord/" + rest
 }
 
-func newDiscordEventsCmd() *cobra.Command {
+func discordEventsCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "events <account>", Short: "List the coming and running events of a server", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -66,14 +66,14 @@ func newDiscordEventsCmd() *cobra.Command {
 				if event.ChannelID != "" {
 					place = "channel " + event.ChannelID
 				}
-				rows[i] = []string{event.ID, event.Name, event.StartsAt, event.Status, strconv.Itoa(event.Interested), emptyDash(place)}
+				rows[i] = []string{event.ID, event.Name, event.StartsAt, event.Status, strconv.Itoa(event.Interested), orDash(place)}
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"ID", "NAME", "STARTS", "STATUS", "INTERESTED", "PLACE"}, rows)
+			return writerOf(cfg).ResultRows(raw, []string{"ID", "NAME", "STARTS", "STATUS", "INTERESTED", "PLACE"}, rows)
 		},
 	}
 }
 
-func newDiscordEventSaveCmd(update bool) *cobra.Command {
+func discordEventSaveCommand(update bool) *cobra.Command {
 	var name, description, start, end, location, channel string
 	cmd := &cobra.Command{
 		Use: "create <account> <name>", Short: "Create an event", Args: cobra.ExactArgs(2),
@@ -89,7 +89,7 @@ func newDiscordEventSaveCmd(update bool) *cobra.Command {
 		cmd.Flags().StringVar(&name, "name", "", "new name")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		cfg, client, workspaceID, settings, err := postRuntime(cmd)
+		cfg, client, workspaceID, settings, err := signedInFor(cmd)
 		if err != nil {
 			return err
 		}
@@ -114,7 +114,7 @@ func newDiscordEventSaveCmd(update bool) *cobra.Command {
 			if !cmd.Flags().Changed(flag) {
 				continue
 			}
-			moment, label, err := parseScheduleFlag(cmd, field.value, settings.Timezone)
+			moment, source, err := timeOfFlag(field.value, settings.Timezone)
 			if err != nil {
 				return fmt.Errorf("--%s: %w", flag, err)
 			}
@@ -123,7 +123,7 @@ func newDiscordEventSaveCmd(update bool) *cobra.Command {
 			if moment == nil {
 				return fmt.Errorf("--%s must name an event time", flag)
 			}
-			if err := confirmNaturalSchedule(cfg.Yes, moment, label); err != nil {
+			if err := askAboutTime(cfg, moment, source); err != nil {
 				return err
 			}
 			body[field.key] = moment.Format(time.RFC3339)
@@ -135,7 +135,7 @@ func newDiscordEventSaveCmd(update bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return printerFrom(cfg).Resultf(raw, "Event %s (%s) starts %s: %s", event.Name, event.ID, event.StartsAt, event.URL)
+		return writerOf(cfg).Done(raw, "Event %s (%s) starts %s: %s", event.Name, event.ID, event.StartsAt, event.URL)
 	}
 	cmd.Flags().StringVar(&description, "description", "", "what the event is about, up to 1000 characters")
 	cmd.Flags().StringVar(&start, "start", "", "start, as a time or in natural language")
@@ -149,11 +149,11 @@ func newDiscordEventSaveCmd(update bool) *cobra.Command {
 	return cmd
 }
 
-func newDiscordEventDeleteCmd() *cobra.Command {
+func discordEventDeleteCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "delete <account> <event-id>", Short: "Delete an event for good", Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -161,27 +161,22 @@ func newDiscordEventDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ok, err := confirmMutation(cfg, fmt.Sprintf("Delete event %s from Discord for good?", args[1]))
-			if err != nil {
+			if err := askYes(cfg, fmt.Sprintf("Delete event %s from Discord for good?", args[1])); err != nil {
 				return err
-			}
-			if !ok {
-				printerFrom(cfg).Printf("Canceled.")
-				return nil
 			}
 			if _, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodDelete, discordPath(accountID, "events/"+url.PathEscape(args[1])), nil, nil); err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(map[string]string{"id": args[1], "status": "deleted"}, "Deleted event %s.", args[1])
+			return writerOf(cfg).Done(map[string]string{"id": args[1], "status": "deleted"}, "Deleted event %s.", args[1])
 		},
 	}
 }
 
-func newDiscordRolesCmd() *cobra.Command {
+func discordRolesCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "roles <account>", Short: "List the roles of a server and which ones PostMovo can give", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -202,14 +197,14 @@ func newDiscordRolesCmd() *cobra.Command {
 			}
 			rows := make([][]string, len(list.Roles))
 			for i, role := range list.Roles {
-				rows[i] = []string{role.ID, role.Name, yesNo(role.Assignable), emptyDash(role.Unavailable)}
+				rows[i] = []string{role.ID, role.Name, yesOrNo(role.Assignable), orDash(role.Unavailable)}
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"ID", "NAME", "CAN GIVE", "WHY NOT"}, rows)
+			return writerOf(cfg).ResultRows(raw, []string{"ID", "NAME", "CAN GIVE", "WHY NOT"}, rows)
 		},
 	}
 }
 
-func newDiscordRoleCmd(add bool) *cobra.Command {
+func discordRoleCommand(add bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "add <account> <member-id> <role-id>", Short: "Give a member a role", Args: cobra.ExactArgs(3),
 		Long: "Give a member a role. It needs a workspace admin. Find the member with\n`account options <account> discord_members --search <name>` and the role with `discord roles`.",
@@ -220,7 +215,7 @@ func newDiscordRoleCmd(add bool) *cobra.Command {
 		method, done = http.MethodDelete, "Member %s no longer has role %s."
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		cfg, client, workspaceID, err := workspaceRuntime(cmd)
+		cfg, client, workspaceID, err := signedInWorkspace(cmd)
 		if err != nil {
 			return err
 		}
@@ -232,7 +227,7 @@ func newDiscordRoleCmd(add bool) *cobra.Command {
 		if _, _, err := api.Call[struct{}](cmd.Context(), client, method, path, nil, nil); err != nil {
 			return err
 		}
-		return printerFrom(cfg).Resultf(map[string]any{"user_id": args[1], "role_id": args[2], "member": add}, done, args[1], args[2])
+		return writerOf(cfg).Done(map[string]any{"user_id": args[1], "role_id": args[2], "member": add}, done, args[1], args[2])
 	}
 	return cmd
 }

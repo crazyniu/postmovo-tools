@@ -1,24 +1,13 @@
-// Package main is the entrypoint for the PostMovo CLI.
-//
-// The CLI is an HTTP client for a running PostMovo instance. It does
-// not embed or run the server, does not open SQLite, and does not
-// touch the filesystem beyond the user's config dir and optional
-// keyring entry.
-//
-// Authentication uses a long-lived opaque token (op_cli_*) that the
-// user mints in the web UI (or via the device-code flow in
-// `postmovo auth login`). The token secret lives in the OS keychain
-// when available, with a documented --insecure-storage fallback.
+// Command postmovo works with PostMovo from the command line.
 package main
 
 import (
 	"os"
 
-	"github.com/openpost/cli/internal/commands"
+	"github.com/postmovo/postmovo/apps/cli/internal/commands"
 )
 
+// version is set by the build of a release.
 var version = "dev"
 
-func main() {
-	os.Exit(commands.Main(version))
-}
+func main() { os.Exit(commands.Main(version)) }

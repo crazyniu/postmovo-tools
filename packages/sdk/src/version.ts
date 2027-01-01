@@ -1,3 +1,2 @@
-// SDK_VERSION mirrors the package.json version. The client User-Agent assertion
-// in client.test.ts fails when they drift, so a release never ships a stale one.
+/** The version of this package. The release raises it together with `package.json`. */
 export const SDK_VERSION = "1.2.1";

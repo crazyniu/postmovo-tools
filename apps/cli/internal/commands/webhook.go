@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 type webhook struct {
@@ -26,22 +26,22 @@ type webhook struct {
 var webhookHeader = []string{"ID", "NAME", "ENABLED", "FAILING", "EVENTS", "URL"}
 
 func (w webhook) row() []string {
-	return []string{w.ID, emptyDash(w.Name), yesNo(w.Enabled), yesNo(w.Failing), strings.Join(w.Events, ","), w.URL}
+	return []string{w.ID, orDash(w.Name), yesOrNo(w.Enabled), yesOrNo(w.Failing), strings.Join(w.Events, ","), w.URL}
 }
 
-func newWebhookCmd() *cobra.Command {
+func webhookCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "webhook", Short: "Send events to your own server"}
-	cmd.AddCommand(newWebhookListCmd(), newWebhookCreateCmd(), newWebhookUpdateCmd(),
-		newWorkspaceDeleteCmd("delete <webhook-id>", "Delete a webhook", "webhook", "webhooks", nil),
-		newWebhookDeliveriesCmd(), newWebhookResendCmd(), newWebhookTestCmd(), newWebhookSecretCmd())
+	cmd.AddCommand(webhookListCommand(), webhookCreateCommand(), webhookUpdateCommand(),
+		workspaceDeleteCommand("delete <webhook-id>", "Delete a webhook", "webhook", "webhooks", nil),
+		webhookDeliveriesCommand(), webhookResendCommand(), webhookTestCommand(), webhookSecretCommand())
 	return cmd
 }
 
-func newWebhookListCmd() *cobra.Command {
+func webhookListCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "list", Short: "List webhooks and the events they can receive", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -56,25 +56,25 @@ func newWebhookListCmd() *cobra.Command {
 			for i, hook := range list.Webhooks {
 				rows[i] = hook.row()
 			}
-			p := printerFrom(cfg)
-			if err := p.ResultTable(raw, webhookHeader, rows); err != nil {
+			p := writerOf(cfg)
+			if err := p.ResultRows(raw, webhookHeader, rows); err != nil {
 				return err
 			}
 			if !cfg.AsJSON {
-				p.Printf("Events: %s", strings.Join(list.Events, ", "))
+				p.Line("Events: %s", strings.Join(list.Events, ", "))
 			}
 			return nil
 		},
 	}
 }
 
-func newWebhookCreateCmd() *cobra.Command {
+func webhookCreateCommand() *cobra.Command {
 	var name string
 	var events []string
 	cmd := &cobra.Command{
 		Use: "create <url>", Short: "Create a webhook and show its signing secret once", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -82,7 +82,7 @@ func newWebhookCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(raw, "Created webhook %s.\nSigning secret, shown only now: %s", hook.ID, hook.Secret)
+			return writerOf(cfg).Done(raw, "Created webhook %s.\nSigning secret, shown only now: %s", hook.ID, hook.Secret)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "what to call it")
@@ -91,17 +91,17 @@ func newWebhookCreateCmd() *cobra.Command {
 	return cmd
 }
 
-func newWebhookUpdateCmd() *cobra.Command {
+func webhookUpdateCommand() *cobra.Command {
 	var address, name string
 	var events []string
 	var enable, disable bool
 	cmd := &cobra.Command{
 		Use: "update <webhook-id>", Short: "Change, enable or disable a webhook", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !anyChanged(cmd, "name", "url", "events", "enable", "disable") {
+			if !someFlagSet(cmd, "name", "url", "events", "enable", "disable") {
 				return fmt.Errorf("at least one update flag is required")
 			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -122,7 +122,7 @@ func newWebhookUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).ResultTable(raw, webhookHeader, [][]string{hook.row()})
+			return writerOf(cfg).ResultRows(raw, webhookHeader, [][]string{hook.row()})
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "new name")
@@ -144,13 +144,13 @@ type webhookDelivery struct {
 	LastError      string `json:"last_error"`
 }
 
-func newWebhookDeliveriesCmd() *cobra.Command {
+func webhookDeliveriesCommand() *cobra.Command {
 	var webhookID string
 	var limit int
 	cmd := &cobra.Command{
 		Use: "deliveries", Short: "List events sent and what your server answered", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -170,9 +170,9 @@ func newWebhookDeliveriesCmd() *cobra.Command {
 				if delivery.ResponseStatus > 0 {
 					answer = strconv.Itoa(delivery.ResponseStatus)
 				}
-				rows[i] = []string{delivery.ID, delivery.CreatedAt, delivery.EventType, delivery.Status, strconv.Itoa(delivery.AttemptCount), answer, emptyDash(preview(delivery.LastError, 60))}
+				rows[i] = []string{delivery.ID, delivery.CreatedAt, delivery.EventType, delivery.Status, strconv.Itoa(delivery.AttemptCount), answer, orDash(shortText(delivery.LastError, 60))}
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"ID", "CREATED", "EVENT", "STATUS", "ATTEMPTS", "ANSWER", "ERROR"}, rows)
+			return writerOf(cfg).ResultRows(raw, []string{"ID", "CREATED", "EVENT", "STATUS", "ATTEMPTS", "ANSWER", "ERROR"}, rows)
 		},
 	}
 	cmd.Flags().StringVar(&webhookID, "webhook-id", "", "only this webhook")
@@ -180,11 +180,11 @@ func newWebhookDeliveriesCmd() *cobra.Command {
 	return cmd
 }
 
-func newWebhookResendCmd() *cobra.Command {
+func webhookResendCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "resend <delivery-id>", Short: "Send an event again", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -192,16 +192,16 @@ func newWebhookResendCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(raw, "%s\t%s", delivery.ID, delivery.Status)
+			return writerOf(cfg).Done(raw, "%s\t%s", delivery.ID, delivery.Status)
 		},
 	}
 }
 
-func newWebhookTestCmd() *cobra.Command {
+func webhookTestCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "test <webhook-id>", Short: "Send a signed test event now and show what your server answered", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -210,18 +210,18 @@ func newWebhookTestCmd() *cobra.Command {
 				return err
 			}
 			if delivery.Status != "delivered" {
-				return fmt.Errorf("the test event did not arrive: %s", firstNonEmpty(delivery.LastError, delivery.Status))
+				return fmt.Errorf("the test event did not arrive: %s", firstGiven(delivery.LastError, delivery.Status))
 			}
-			return printerFrom(cfg).Resultf(raw, "Your server answered with status %d.", delivery.ResponseStatus)
+			return writerOf(cfg).Done(raw, "Your server answered with status %d.", delivery.ResponseStatus)
 		},
 	}
 }
 
-func newWebhookSecretCmd() *cobra.Command {
+func webhookSecretCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "new-secret <webhook-id>", Short: "Replace the signing secret and show the new one once", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -229,7 +229,7 @@ func newWebhookSecretCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(raw, "New signing secret, shown only now: %s\nThe old one no longer signs requests.", hook.Secret)
+			return writerOf(cfg).Done(raw, "New signing secret, shown only now: %s\nThe old one no longer signs requests.", hook.Secret)
 		},
 	}
 }

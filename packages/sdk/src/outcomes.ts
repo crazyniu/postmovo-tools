@@ -1,9 +1,7 @@
+import type { Post, PostVariant } from "./api.generated.js";
 import type { PostMovoRetryDisposition } from "./errors.js";
-import type { Post, PostVariant } from "./types.js";
 
-/**
- * Per-account outcome. `unknown` means the SDK cannot prove the provider result (published without a native id, or failed without error detail); reconcile before retrying.
- */
+/** `unknown`: what happened at the network is not certain, look before repeating. */
 export type VariantOutcomeState =
   | "draft"
   | "ready"
@@ -13,7 +11,6 @@ export type VariantOutcomeState =
   | "failed"
   | "unknown";
 
-/** Outcome of one post variant, with retry guidance. */
 export interface VariantOutcome {
   state: VariantOutcomeState;
   variantId: string;
@@ -26,104 +23,8 @@ export interface VariantOutcome {
   disposition: PostMovoRetryDisposition;
 }
 
-function failedDisposition(rendition: PostVariant): {
-  retryable: boolean;
-  disposition: PostMovoRetryDisposition;
-} {
-  if (rendition.error_http_status === 401) {
-    return { retryable: false, disposition: "after-reconnect" };
-  }
-  if (rendition.error_retryable) {
-    return { retryable: true, disposition: "after-delay" };
-  }
-  return { retryable: false, disposition: "never" };
-}
-
-/**
- * Maps one {@link PostVariant} to a {@link VariantOutcome}.
- */
-export function describeVariant(rendition: PostVariant): VariantOutcome {
-  const base = {
-    variantId: rendition.id,
-    socialAccountId: rendition.social_account_id,
-    platform: rendition.platform,
-  };
-  switch (rendition.status) {
-    case "draft":
-      return {
-        ...base,
-        state: "draft",
-        retryable: false,
-        disposition: "never",
-      };
-    case "ready":
-      return {
-        ...base,
-        state: "ready",
-        retryable: false,
-        disposition: "never",
-      };
-    case "scheduled":
-      return {
-        ...base,
-        state: "scheduled",
-        retryable: false,
-        disposition: "never",
-      };
-    case "publishing":
-      return {
-        ...base,
-        state: "publishing",
-        retryable: false,
-        disposition: "never",
-      };
-    case "published": {
-      if (rendition.external_id) {
-        return {
-          ...base,
-          state: "published",
-          externalId: rendition.external_id,
-          ...(rendition.external_url !== undefined ? { externalUrl: rendition.external_url } : {}),
-          retryable: false,
-          disposition: "never",
-        };
-      }
-      return {
-        ...base,
-        state: "unknown",
-        retryable: false,
-        disposition: "reconcile-first",
-      };
-    }
-    case "failed": {
-      if (!rendition.error_message && !rendition.error_code && !rendition.error_kind) {
-        return {
-          ...base,
-          state: "unknown",
-          retryable: false,
-          disposition: "reconcile-first",
-        };
-      }
-      return {
-        ...base,
-        state: "failed",
-        ...(rendition.error_message !== undefined ? { errorMessage: rendition.error_message } : {}),
-        ...failedDisposition(rendition),
-      };
-    }
-    default: {
-      const unreachable: never = rendition.status as never;
-      throw new Error(`Unknown rendition status: ${String(unreachable)}`);
-    }
-  }
-}
-
-/**
- * Aggregate result: `complete` when every variant is published, `partial` when some are published, failed, or unknown, else `pending`.
- */
 export type PostOutcomeStatus = "pending" | "complete" | "partial";
 
-/** Counts and per-account outcomes for a post. */
 export interface PostOutcomeSummary {
   status: PostOutcomeStatus;
   total: number;
@@ -134,37 +35,64 @@ export interface PostOutcomeSummary {
   outcomes: VariantOutcome[];
 }
 
-/**
- * Summarizes a post's per-account results. A finished job does not mean every network published, so call this after `posts.wait`.
- * @example
- * const summary = summarizePost(await postmovo.posts.get(id));
- * console.log(summary.status, summary.failed, summary.unknown);
- * @see {@link https://postmovo.com/docs/automate/sdk/reliability#read-the-outcome-per-account}
- */
-export function summarizePost(publication: Post): PostOutcomeSummary {
-  const outcomes = publication.renditions.map(describeVariant);
-  let published = 0;
-  let failed = 0;
-  let unknown = 0;
-  for (const outcome of outcomes) {
-    if (outcome.state === "published") published += 1;
-    else if (outcome.state === "failed") failed += 1;
-    else if (outcome.state === "unknown") unknown += 1;
-  }
-  const pending = outcomes.length - published - failed - unknown;
-  const status: PostOutcomeStatus =
-    outcomes.length > 0 && published === outcomes.length
-      ? "complete"
-      : published > 0 || failed > 0 || unknown > 0
-        ? "partial"
-        : "pending";
+type Verdict = Pick<VariantOutcome, "state" | "retryable" | "disposition">;
+
+const UNCERTAIN: Verdict = { state: "unknown", retryable: false, disposition: "reconcile-first" };
+
+/** What became of a post at one destination. */
+export function describeVariant(variant: PostVariant): VariantOutcome {
   return {
-    status,
-    total: outcomes.length,
-    published,
-    failed,
-    pending,
-    unknown,
-    outcomes,
+    ...verdict(variant),
+    variantId: variant.id,
+    socialAccountId: variant.social_account_id,
+    platform: variant.platform,
+    ...(variant.external_id ? { externalId: variant.external_id } : {}),
+    ...(variant.external_url ? { externalUrl: variant.external_url } : {}),
+    ...(variant.error_message ? { errorMessage: variant.error_message } : {}),
   };
+}
+
+/** What became of a post at all of its destinations. */
+export function summarizePost(post: Post): PostOutcomeSummary {
+  const outcomes = (post.renditions ?? []).map(describeVariant);
+  const count = (state: VariantOutcomeState) =>
+    outcomes.filter((outcome) => outcome.state === state).length;
+  const total = outcomes.length;
+  const [published, failed, unknown] = [count("published"), count("failed"), count("unknown")];
+  const pending = total - published - failed - unknown;
+  let status: PostOutcomeStatus = pending === total ? "pending" : "partial";
+  if (total > 0 && published === total) status = "complete";
+  return { status, total, published, failed, pending, unknown, outcomes };
+}
+
+function verdict(variant: PostVariant): Verdict {
+  switch (variant.status) {
+    case "draft":
+    case "ready":
+    case "scheduled":
+    case "publishing":
+      return {
+        state: variant.status as VariantOutcomeState,
+        retryable: false,
+        disposition: "never",
+      };
+    case "published":
+      return variant.external_id
+        ? { state: "published", retryable: false, disposition: "never" }
+        : UNCERTAIN;
+    case "failed":
+      return failure(variant);
+    default:
+      return UNCERTAIN;
+  }
+}
+
+function failure(variant: PostVariant): Verdict {
+  if (!variant.error_message && !variant.error_code && !variant.error_kind) return UNCERTAIN;
+  if (variant.error_http_status === 401) {
+    return { state: "failed", retryable: false, disposition: "after-reconnect" };
+  }
+  return variant.error_retryable
+    ? { state: "failed", retryable: true, disposition: "after-delay" }
+    : { state: "failed", retryable: false, disposition: "never" };
 }

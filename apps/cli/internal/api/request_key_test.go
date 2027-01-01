@@ -31,7 +31,7 @@ func TestKeyedWritesAreRepeatedOnlyWhenTheResultIsUnknown(t *testing.T) {
 				_, _ = w.Write([]byte(`{"id":"post-1"}`))
 			}))
 			defer server.Close()
-			_, err := New(server.URL, "t").CreatePublication(WithRequestKey(t.Context(), test.key), CreatePublicationInput{})
+			_, err := New(server.URL, "t").AddPublication(WithRequestKey(t.Context(), test.key), NewPublication{})
 			var answer *Error
 			status := 0
 			if errors.As(err, &answer) {
@@ -83,7 +83,7 @@ func TestKeyedWriteWithTruncatedSuccessResponse(t *testing.T) {
 				_, _ = w.Write([]byte(`{"id":"post-1"}`))
 			}))
 			defer server.Close()
-			post, err := New(server.URL, "t").CreatePublication(WithRequestKey(t.Context(), tc.key), CreatePublicationInput{})
+			post, err := New(server.URL, "t").AddPublication(WithRequestKey(t.Context(), tc.key), NewPublication{})
 			if requests != tc.attempts || Interrupted(err) != tc.wantInterrupted {
 				t.Errorf("requests = %d, err = %v, interrupted = %t; want %d, interrupted = %t", requests, err, Interrupted(err), tc.attempts, tc.wantInterrupted)
 			}

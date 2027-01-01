@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds every download of a CLI release with its checksum:
 #   scripts/build-cli-release.sh <version> <output directory>
-# The names are the ones `packages/cli` and `apps/marketing/static/install.*` ask for.
+# The names are the ones `packages/cli` and the installers of the public site ask for.
 set -euo pipefail
 
 version=${1:?version, for example 1.0.0}

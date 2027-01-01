@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 type approval struct {
@@ -25,21 +25,21 @@ type approval struct {
 	} `json:"snapshot"`
 }
 
-func newApprovalCmd() *cobra.Command {
+func approvalCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "approval", Short: "Ask for a post's approval and read the answer",
 		Long: "Ask for a post's approval and read the answer. The reviewer decides in PostMovo.",
 	}
-	cmd.AddCommand(newApprovalListCmd(), newApprovalRequestCmd())
+	cmd.AddCommand(approvalListCommand(), approvalRequestCommand())
 	return cmd
 }
 
-func newApprovalListCmd() *cobra.Command {
+func approvalListCommand() *cobra.Command {
 	var postID, cursor string
 	cmd := &cobra.Command{
 		Use: "list", Short: "List posts that wait for approval", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -71,15 +71,15 @@ func newApprovalListCmd() *cobra.Command {
 			}
 			rows := make([][]string, len(reviews))
 			for i, review := range reviews {
-				rows[i] = []string{review.PostID, cmp.Or(review.Decision, "pending"), yesNo(review.Current), emptyDash(review.RequestedByName), emptyDash(preview(review.Feedback, 40)), preview(review.Snapshot.SourceText, 50)}
+				rows[i] = []string{review.PostID, cmp.Or(review.Decision, "pending"), yesOrNo(review.Current), orDash(review.RequestedByName), orDash(shortText(review.Feedback, 40)), shortText(review.Snapshot.SourceText, 50)}
 			}
-			if err := printerFrom(cfg).ResultTable(raw, []string{"POST", "STATE", "CURRENT", "FROM", "FEEDBACK", "TEXT"}, rows); err != nil {
+			if err := writerOf(cfg).ResultRows(raw, []string{"POST", "STATE", "CURRENT", "FROM", "FEEDBACK", "TEXT"}, rows); err != nil {
 				return err
 			}
 			if more && !cfg.AsJSON {
-				printerFrom(cfg).Printf("More posts wait for approval than are shown.")
+				writerOf(cfg).Line("More posts wait for approval than are shown.")
 				if nextCursor != "" {
-					printerFrom(cfg).Printf("Next page: --cursor %s", nextCursor)
+					writerOf(cfg).Line("Next page: --cursor %s", nextCursor)
 				}
 			}
 			return nil
@@ -93,14 +93,14 @@ func newApprovalListCmd() *cobra.Command {
 	return cmd
 }
 
-func newApprovalRequestCmd() *cobra.Command {
+func approvalRequestCommand() *cobra.Command {
 	var reviewer, note string
 	cmd := &cobra.Command{
 		Use: "request <post-id>", Short: "Send a draft to a member for approval", Args: cobra.ExactArgs(1),
 		Long: "Send a draft to a member for approval. Give the draft its date first: once approved,\n" +
 			"PostMovo schedules it at that time or in the next free queue slot.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -108,7 +108,7 @@ func newApprovalRequestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			current, err := client.GetPublication(cmd.Context(), args[0])
+			current, err := client.ReadPublication(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
@@ -117,7 +117,7 @@ func newApprovalRequestCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(raw, "Sent post %s to %s for approval.", args[0], reviewer)
+			return writerOf(cfg).Done(raw, "Sent post %s to %s for approval.", args[0], reviewer)
 		},
 	}
 	cmd.Flags().StringVar(&reviewer, "reviewer", "", "member who decides, by email address or user ID")

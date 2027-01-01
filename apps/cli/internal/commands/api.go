@@ -12,12 +12,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 const workspacePlaceholder = "{workspace_id}"
 
-func newAPICmd() *cobra.Command {
+func aPICommand() *cobra.Command {
 	var parameters []string
 	var body, key string
 	cmd := &cobra.Command{
@@ -48,12 +48,12 @@ func newAPICmd() *cobra.Command {
 				}
 				query.Add(name, value)
 			}
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
 			if apiNamesWorkspace(path, string(data), query) {
-				id, err := activeWorkspaceID(cmd.Context(), cfg, client)
+				id, err := chosenWorkspaceID(cmd.Context(), cfg, client)
 				if err != nil {
 					return err
 				}
@@ -71,13 +71,8 @@ func newAPICmd() *cobra.Command {
 				path += "?" + query.Encode()
 			}
 			if method == http.MethodDelete {
-				ok, err := confirmMutation(cfg, fmt.Sprintf("Send DELETE %s?", path))
-				if err != nil {
+				if err := askYes(cfg, fmt.Sprintf("Send DELETE %s?", path)); err != nil {
 					return err
-				}
-				if !ok {
-					printerFrom(cfg).Printf("Canceled.")
-					return nil
 				}
 			}
 			ctx, _ := listPages(cmd, 0)
@@ -89,7 +84,7 @@ func newAPICmd() *cobra.Command {
 				return err
 			}
 			if len(answer) > 0 && json.Valid(answer) {
-				return printerFrom(cfg).PrintJSON(json.RawMessage(answer))
+				return writerOf(cfg).JSON(json.RawMessage(answer))
 			}
 			_, err = cfg.Stdout.Write(answer)
 			return err
@@ -99,7 +94,7 @@ func newAPICmd() *cobra.Command {
 	cmd.Flags().StringVar(&body, "body", "", "JSON to send, @file to read it from a file, or - for stdin")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "name of this request, so a repeat does not write twice where the API supports it")
 	addAllPagesFlag(cmd)
-	cmd.AddCommand(newAPIListCmd())
+	cmd.AddCommand(aPIListCommand())
 	return cmd
 }
 
@@ -166,13 +161,13 @@ type apiOperation struct {
 	Parameters []string `json:"query,omitempty"`
 }
 
-func newAPIListCmd() *cobra.Command {
+func aPIListCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "list [words...]", Short: "Find API requests by words of their path or summary",
 		Long:    "Find API requests by words of their path or summary. Every word must match; --json also names the query parameters. The full description is in the API reference and in /openapi.json on the server.",
 		Example: "postmovo api list webhook",
 		RunE: func(cmd *cobra.Command, words []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
@@ -210,7 +205,7 @@ func newAPIListCmd() *cobra.Command {
 			slices.SortFunc(found, func(a, b apiOperation) int {
 				return strings.Compare(a.Path+" "+a.Method, b.Path+" "+b.Method)
 			})
-			return printList(cfg, found, []string{"METHOD", "PATH", "WHAT IT DOES"}, "No request matches.", func(operation apiOperation) []string {
+			return showList(cfg, found, []string{"METHOD", "PATH", "WHAT IT DOES"}, "No request matches.", func(operation apiOperation) []string {
 				return []string{operation.Method, operation.Path, operation.Summary}
 			})
 		},

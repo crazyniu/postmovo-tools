@@ -6,9 +6,9 @@
 | ------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------- |
 | Command-line tool  | [`postmovo`](https://www.npmjs.com/package/postmovo)                                         | [`apps/cli`](apps/cli), [`packages/cli`](packages/cli)       | [CLI](https://postmovo.com/docs/automate/cli) |
 | TypeScript SDK     | [`@postmovo/sdk`](https://www.npmjs.com/package/@postmovo/sdk)                               | [`packages/sdk`](packages/sdk)                               | [SDK](https://postmovo.com/docs/automate/sdk) |
-| n8n community node | [`@postmovo/n8n-nodes-postmovo`](https://www.npmjs.com/package/@postmovo/n8n-nodes-postmovo) | [`packages/n8n-nodes-openpost`](packages/n8n-nodes-openpost) | [n8n](https://postmovo.com/docs/automate/n8n) |
+| n8n community node | [`@postmovo/n8n-nodes-postmovo`](https://www.npmjs.com/package/@postmovo/n8n-nodes-postmovo) | [`packages/n8n-nodes-postmovo`](packages/n8n-nodes-postmovo) | [n8n](https://postmovo.com/docs/automate/n8n) |
 
-`apps/web/openapi.json` is the contract of the PostMovo API that all three follow. The n8n node's fields are generated from it.
+`apps/web/openapi.json` is the contract of the PostMovo API that all three follow. The SDK's types are generated from it.
 
 ## Work on it
 
@@ -28,4 +28,4 @@ A new version number in a `package.json` on `main` starts [the release](.github/
 
 ## License
 
-The three npm packages are under the MIT license. The command-line tool in `apps/cli` is under the [AGPL-3.0](apps/cli/LICENSE); it began as part of [OpenPost](https://github.com/getopenpost/openpost). Each folder has its license text.
+Everything here is under the MIT license. Each folder has its license text.

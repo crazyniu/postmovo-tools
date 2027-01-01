@@ -121,10 +121,10 @@ func (l *wholeList) decode(out any) error {
 	return json.Unmarshal(data, out)
 }
 
-func (c *Client) getAllPages(ctx context.Context, path string, out any) (*responseMeta, error) {
+func (c *Client) getAllPages(ctx context.Context, path string, out any) error {
 	address, err := url.Parse(path)
 	if err != nil {
-		return nil, fmt.Errorf("invalid path %s: %w", path, err)
+		return fmt.Errorf("invalid path %s: %w", path, err)
 	}
 	query := address.Query()
 	offset, _ := strconv.Atoi(query.Get("offset"))
@@ -138,22 +138,22 @@ func (c *Client) getAllPages(ctx context.Context, path string, out any) (*respon
 		var raw json.RawMessage
 		meta, err := c.getPage(ctx, address.String(), &raw)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		page, err := readListPage(raw, meta.Header)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if list.first == nil && page.object != nil && page.field == "" {
-			return meta, json.Unmarshal(raw, out) // not a list
+			return json.Unmarshal(raw, out) // not a list
 		}
 		added, err := list.add(page)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if page.next != "" {
 			if cursors[page.next] {
-				return nil, errors.New("the server repeated a page of this list")
+				return errors.New("the server repeated a page of this list")
 			}
 			cursors[page.next] = true
 			query.Set("cursor", page.next)
@@ -162,7 +162,7 @@ func (c *Client) getAllPages(ctx context.Context, path string, out any) (*respon
 		}
 		offset += len(page.items)
 		if query.Get("cursor") != "" || !moreByOffset(page, offset, added, offsetWithoutTotal) {
-			return meta, list.decode(out)
+			return list.decode(out)
 		}
 		query.Set("offset", strconv.Itoa(offset))
 	}
@@ -180,7 +180,7 @@ func moreByOffset(page *listPage, offset, added int, withoutTotal bool) bool {
 
 // getPage reads one page. A long list must not fail as a whole because the
 // request limit or the connection stopped one of its pages.
-func (c *Client) getPage(ctx context.Context, path string, raw *json.RawMessage) (*responseMeta, error) {
+func (c *Client) getPage(ctx context.Context, path string, raw *json.RawMessage) (*answerFacts, error) {
 	for attempt := 1; ; attempt++ {
 		meta, err := c.sendOnce(ctx, http.MethodGet, path, nil, raw)
 		if err == nil || attempt == pageAttempts {
@@ -196,10 +196,8 @@ func (c *Client) getPage(ctx context.Context, path string, raw *json.RawMessage)
 		} else if !Interrupted(err) {
 			return nil, err
 		}
-		select {
-		case <-ctx.Done():
+		if !pause(ctx, wait) {
 			return nil, err
-		case <-time.After(wait):
 		}
 	}
 }

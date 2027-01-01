@@ -1,414 +1,204 @@
 package commands
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestPostUpdateUsesPublicationRevision(t *testing.T) {
-	var saveBody map[string]any
-	saved := false
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/workspaces":
-			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Production"}]`))
-		case "/api/v1/workspaces/ws-1/settings":
-			_, _ = w.Write([]byte(`{"timezone":"Europe/Lisbon"}`))
-		case "/api/v1/publications/post-1":
-			if r.Method == http.MethodGet {
-				if saved {
-					_, _ = w.Write([]byte(`{"id":"post-1","workspace_id":"ws-1","created_by":"user-1","title":"Updated","content_profile":"short_text","source_text":"Updated","status":"draft","revision":8,"created_at":"2026-07-25T12:00:00Z","updated_at":"2026-07-25T12:00:00Z","renditions":[{"id":"rendition-1","social_account_id":"account-1","platform":"x","profile":"short_text","body":"Updated","status":"pending"}],"media":[]}`))
-					return
-				}
-				_, _ = w.Write([]byte(`{"id":"post-1","workspace_id":"ws-1","created_by":"user-1","title":"Original","content_profile":"short_text","source_text":"Original","status":"draft","revision":7,"created_at":"2026-07-25T12:00:00Z","updated_at":"2026-07-25T12:00:00Z","renditions":[{"id":"rendition-1","social_account_id":"account-1","platform":"x","profile":"short_text","body":"Original","status":"pending"}],"media":[]}`))
-				return
-			}
-			if r.Method != http.MethodPut {
-				t.Fatalf("method = %s, want PUT", r.Method)
-			}
-			if err := json.NewDecoder(r.Body).Decode(&saveBody); err != nil {
-				t.Fatalf("decode body: %v", err)
-			}
-			saved = true
-			_, _ = w.Write([]byte(`{"id":"post-1","workspace_id":"ws-1","created_by":"user-1","title":"Updated","content_profile":"short_text","source_text":"Updated","status":"draft","revision":8,"created_at":"2026-07-25T12:00:00Z","updated_at":"2026-07-25T12:00:00Z","renditions":[{"id":"rendition-1","social_account_id":"account-1","platform":"x","profile":"short_text","body":"Updated","status":"pending"}],"media":[]}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
+const (
+	draftedThread = `{"id":"post-1","status":"draft","revision":4,"title":"My title","source_text":"One\n\nTwo\n\nThree","content_profile":"thread",
+"segments":[
+ {"id":"s1","body":"One","title":"T","settings":{"mentions":{"spans":[]},"reply":"x"},"media":[{"id":"m1","role":"attachment","alt_text":"","settings":{"fit":"cover"},"thumbnail_timestamp_ms":5},{"id":"card","role":"text_card"}]},
+ {"id":"s2","body":"Two","settings":{"poll":{"options":["a"]}},"media":[]},
+ {"id":"s3","body":"Three","settings":null,"media":[]}],
+"renditions":[
+ {"social_account_id":"acc-9","segments":[]},
+ {"social_account_id":"acc-1","target_key":"general","profile":"thread","output_profile":"discord.thread","format_locked":true,"schedule_override":"2030-01-01T10:00:00Z","settings":{"tts":true},"segments":[
+  {"publication_segment_id":"s1","body":"","body_override":"","title_override":null,"settings":{"embed":1},"source_overrides":[{"publication_segment_id":"s1","text":""}],"media_inherited":false,"media":[{"id":"m2","role":"attachment","alt_text":"B"}]},
+  {"publication_segment_id":"s2","body":"Two\n1. a","media_inherited":true,"media":[]},
+  {"publication_segment_id":"s3","body":"Drei","media_inherited":true,"media":[]}]}]}`
+	twoAccounts = "videos,news"
+)
 
-	out, err := executeRootCaptureStdout(
-		t,
-		"--instance", srv.URL,
-		"--token", "op_cli_test",
-		"--workspace", "Production",
-		"post", "update", "post-1",
-		"--content", "Updated",
-	)
-	if err != nil {
-		t.Fatalf("post update returned error: %v", err)
-	}
-	if saveBody["expected_revision"] != float64(7) || saveBody["source_text"] != "Updated" {
-		t.Fatalf("save body = %#v", saveBody)
-	}
-	if !strings.Contains(out, "post-1") || !strings.Contains(out, "draft") {
-		t.Fatalf("output = %q", out)
+func TestChangingTheChannelsKeepsWhatWasWrittenForThem(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": draftedThread, "PUT /publications/post-1": `{"id":"post-1"}`})
+	server.mustRun(t, "post", "update", "post-1", "--accounts", twoAccounts)
+	// s1: an empty text stays empty. s2: the server wrote the text of the poll,
+	// so it is no override. s3: an older post has an override without a mark.
+	server.mustHaveWritten(t, `PUT /publications/post-1 {"expected_revision":4,"renditions":[{"social_account_id":"acc-2"},`+
+		`{"format_locked":true,"output_profile":"discord.thread","profile":"thread","schedule_override":"2030-01-01T10:00:00Z","segments":[`+
+		`{"body_override":"","media":[{"alt_text":"B","media_id":"m2","role":"attachment"}],"media_inherited":false,"publication_segment_id":"s1","settings":{"embed":1},"source_overrides":[{"publication_segment_id":"s1","text":""}]},`+
+		`{"media_inherited":true,"publication_segment_id":"s2"},`+
+		`{"body_override":"Drei","media_inherited":true,"publication_segment_id":"s3"}],"settings":{"tts":true},"social_account_id":"acc-1","target_key":"general"}]}`)
+}
+
+func TestChangingTheFilesKeepsTheOtherBlocks(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": draftedThread, "PUT /publications/post-1": `{"id":"post-1"}`, "GET /media": `{"media":[{"id":"m3"}]}`})
+	server.mustRun(t, "post", "update", "post-1", "--media", "m3", "--media-alt", "C")
+	server.mustRun(t, "post", "update", "post-1", "--media", "", "--content", "New")
+	rest := `{"body":"Two","id":"s2","settings":{"poll":{"options":["a"]}}},{"body":"Three","id":"s3"}]`
+	server.mustHaveWritten(t,
+		`PUT /publications/post-1 {"expected_revision":4,"segments":[{"body":"One","id":"s1","media":[{"alt_text":"C","media_id":"m3"}],"settings":{"mentions":{"spans":[]},"reply":"x"},"title":"T"},`+rest+`}`,
+		// The places of the mentions belong to the old text.
+		`PUT /publications/post-1 {"expected_revision":4,"segments":[{"body":"New","id":"s1","settings":{"reply":"x"},"title":"T"},`+rest+`,"source_text":"New\n\nTwo\n\nThree"}`)
+}
+
+func TestATitleSomebodyWroteStays(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"PUT /publications/post-1": `{"id":"post-1"}`})
+	for title, want := range map[string]any{"Old text": "New text", "Untitled post": "New text", "My title": nil} {
+		server.routes["GET /publications/post-1"] = `{"id":"post-1","status":"draft","revision":4,"title":"` + title + `","source_text":"Old text\nand more"}`
+		server.mustRun(t, "post", "update", "post-1", "--content", "New text\nand more")
+		if got := server.writes[len(server.writes)-1].body["title"]; got != want {
+			t.Errorf("title %q became %v, want %v", title, got, want)
+		}
 	}
 }
 
-func TestResolveMediaInputsPreservesExistingCommaFilenameAndOriginalAltIndex(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "launch,final.png")
-	if err := os.WriteFile(path, []byte("image"), 0o600); err != nil {
+func TestOnlyForceOverwritesTheChangeOfSomebodyElse(t *testing.T) {
+	const save = "PUT /publications/post-1"
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": `{"id":"post-1","revision":4}`, save: `{"id":"post-1"}`})
+	saves := 0
+	server.before = func(route string) {
+		if route == save {
+			saves++
+			server.status[save] = map[bool]int{true: 409, false: 200}[saves%2 == 1]
+			server.routes["GET /publications/post-1"] = `{"id":"post-1","revision":5}`
+		}
+	}
+	if _, err := server.run(t, "post", "update", "post-1", "--title", "New"); err == nil || saves != 1 {
+		t.Errorf("without --force: err = %v after %d requests", err, saves)
+	}
+	saves, server.writes, server.routes["GET /publications/post-1"] = 0, nil, `{"id":"post-1","revision":4}`
+	server.mustRun(t, "post", "update", "post-1", "--title", "New", "--force")
+	server.mustHaveWritten(t, save+` {"expected_revision":4,"title":"New"}`, save+` {"expected_revision":5,"title":"New"}`)
+}
+
+func TestAPostIsScheduledInTheStateItHasWithItsTime(t *testing.T) {
+	server := newCommandServer(t, map[string]string{
+		"GET /publications/post-1": `{"id":"post-1","revision":4}`, "PUT /publications/post-1": `{"id":"post-1","revision":5}`, "POST /publications/post-1/schedule": `{"message":"scheduled"}`,
+	})
+	server.mustRun(t, "post", "schedule", "post-1", "--at", "2030-01-01T10:00:00+0800")
+	server.mustHaveWritten(t, `PUT /publications/post-1 {"expected_revision":4,"scheduled_at":"2030-01-01T10:00:00+08:00"}`, `POST /publications/post-1/schedule {"expected_revision":5}`)
+}
+
+func TestAScriptIsNotAskedHowATimeWasMeant(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"POST /publications": `{"id":"post-1"}`, "POST /publications/post-1/schedule": `{}`, "GET /publications/post-1": `{"id":"post-1"}`})
+	pipeToStdin(t, "")
+	_, messages, err := executeRoot(t, "--instance", server.URL, "--token", "op_test", "--workspace", "ws-1", "post", "create", "--content", "Hello", "--accounts", "news", "--schedule", "tomorrow 2pm")
+	if err != nil || len(server.writes) == 0 || server.writes[0].body["scheduled_at"] == nil {
+		t.Fatalf("err = %v, writes = %+v", err, server.writes)
+	}
+	mustContain(t, messages, "Time: ", " 14:00 UTC")
+}
+
+func TestADeletionWaitsForAYes(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": `{"id":"post-1","status":"draft","revision":4}`, "DELETE /publications/post-1": ""})
+	pipeToStdin(t, "no\n")
+	if out := server.mustRun(t, "post", "delete", "post-1"); !strings.Contains(out, "Canceled.") || len(server.writes) != 0 {
+		t.Errorf("after a no: %s, writes %v", out, server.writes)
+	}
+	pipeToStdin(t, "")
+	server.mustRefuse(t, "--yes", "post", "delete", "post-1")
+	server.mustRefuse(t, "--yes", "--json", "post", "delete", "post-1")
+	pipeToStdin(t, "Y\n")
+	server.mustRun(t, "post", "delete", "post-1")
+	if len(server.writes) != 1 || server.writes[0].query["expected_revision"][0] != "4" {
+		t.Errorf("after a yes: %+v", server.writes)
+	}
+}
+
+func TestEveryNetworkGetsTheTextsOfItsKind(t *testing.T) {
+	server := newCommandServer(t, map[string]string{
+		"GET /accounts":      `[{"id":"y","platform":"youtube","is_active":true},{"id":"t","platform":"tiktok","is_active":true},{"id":"p","platform":"peertube","is_active":true},{"id":"b","platform":"bluesky","is_active":true},{"id":"d","platform":"discord","is_active":true}]`,
+		"POST /publications": `{"id":"post-1"}`,
+	})
+	server.mustRun(t, "post", "create", "--content-profile", "short_video", "--video-title", "Kites", "--caption", "Look up", "--video-description", "All about kites", "--accounts", "y,t,p")
+	server.mustRun(t, "post", "create", "--content-profile", "link_share", "--content", "Read this", "--title", "Kites", "--description", "All about kites", "--url", "https://example.org", "--accounts", "b,d")
+	film := `"body":"All about kites","description":"All about kites","profile":"short_video","settings":{"description":"All about kites",`
+	server.mustHaveWritten(t,
+		`POST /publications {"content_profile":"short_video","creation_preset":"short_video","intent":"short_video","metadata":{"created_from":"cli"},"renditions":[`+
+			`{`+film+`"privacy":"private","title":"Kites"},"social_account_id":"y","title":"Kites"},`+
+			`{"body":"Look up","profile":"short_video","settings":{"content_posting_method":"DIRECT_POST","privacy_level":"SELF_ONLY"},"social_account_id":"t","title":"Kites"},`+
+			`{`+film+`"title":"Kites"},"social_account_id":"p","title":"Kites"}],"source_text":"All about kites","title":"Kites"}`,
+		`POST /publications {"content_profile":"link_share","creation_preset":"post","intent":"post","metadata":{"created_from":"cli"},"renditions":[`+
+			`{"body":"Read this","profile":"link_share","settings":{"link_description":"All about kites","link_title":"Kites","link_url":"https://example.org"},"social_account_id":"b","title":"Kites"},`+
+			`{"body":"Read this","profile":"link_share","settings":{"url":"https://example.org"},"social_account_id":"d","title":"Kites"}],"source_text":"Read this","source_url":"https://example.org","title":"Kites"}`)
+}
+
+func TestATextLosesNothingButTheLastLineEnd(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"POST /publications": `{"id":"post-1"}`})
+	pipeToStdin(t, "  Hello\r\n\r\n#kites \r\n\r\n")
+	server.mustRun(t, "post", "create", "--file", "-")
+	if text := server.writes[0].body["source_text"]; text != "  Hello\n\n#kites \n" {
+		t.Errorf("text = %q", text)
+	}
+}
+
+func TestWrongFilesAreFoundBeforeTheFirstIsSent(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"GET /media": `{"media":[]}`})
+	photo := filepath.Join(t.TempDir(), "one, two.png")
+	if err := os.WriteFile(photo, []byte("a picture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-
-	got := resolveMediaInputs([]string{path}, []string{"Launch card"})
-	if len(got) != 1 || got[0].value != path || got[0].alt != "Launch card" || !got[0].localFile {
-		t.Fatalf("inputs = %#v", got)
+	create := []string{"post", "create", "--content", "Hello", "--media", photo}
+	server.mustRefuse(t, "file gone.png not found", append(create, "--media", "gone.png")...)
+	server.mustRefuse(t, `media "m9" is not`, append(create, "--media", "m9")...)
+	server.mustRefuse(t, "is a folder", append(create, "--media", filepath.Dir(photo))...)
+	server.mustRefuse(t, "more --media-alt than --media", append(create, "--media-alt", "A", "--media-alt", "B")...)
+	inputs := mediaOfFlags([]string{photo, "m1, m2", "m3"}, []string{"A", "B", "C"})
+	want := []mediaFile{{photo, "A", true}, {"m1", "", false}, {"m2", "", false}, {"m3", "C", false}}
+	if !reflect.DeepEqual(inputs, want) {
+		t.Errorf("files = %+v", inputs)
 	}
 }
 
-func TestResolveMediaInputsExpandsCSVMediaIDsWithoutBorrowingOriginalAlt(t *testing.T) {
-	got := resolveMediaInputs([]string{"med_one, med_two"}, []string{"not for expanded IDs"})
-	if len(got) != 2 || got[0].value != "med_one" || got[1].value != "med_two" {
-		t.Fatalf("inputs = %#v", got)
-	}
-	if got[0].alt != "" || got[1].alt != "" || got[0].localFile || got[1].localFile {
-		t.Fatalf("expanded inputs must remain ID-only without alt text: %#v", got)
-	}
-}
-
-func TestResolveMediaInputsClassifiesCSVLocalFilesWithoutAlt(t *testing.T) {
-	dir := t.TempDir()
-	first := filepath.Join(dir, "first.png")
-	second := filepath.Join(dir, "second.png")
-	for _, path := range []string{first, second} {
-		if err := os.WriteFile(path, []byte("image"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	got := resolveMediaInputs([]string{first + "," + second}, []string{"not for expanded files"})
-	if len(got) != 2 || got[0].value != first || got[1].value != second {
-		t.Fatalf("inputs = %#v", got)
-	}
-	if !got[0].localFile || !got[1].localFile || got[0].alt != "" || got[1].alt != "" {
-		t.Fatalf("expanded local files must not receive alt text: %#v", got)
-	}
-}
-
-func TestParseThreadMarkdown(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		wantFM   threadFrontMatter
-		wantBody []string
-		wantErr  string
+func TestAThreadIsReadFromAFile(t *testing.T) {
+	for _, test := range []struct {
+		name, text string
+		settings   map[string]string
+		posts      []string
+		reason     string
 	}{
-		{
-			name:  "front-matter plus three posts",
-			input: "---\nworkspace: personal\naccounts: x,linkedin\nschedule: tomorrow 2pm\nrandom_delay: 7\n---\nOne\n---\nTwo\n---\nThree\n",
-			wantFM: threadFrontMatter{
-				Workspace:   "personal",
-				Accounts:    "x,linkedin",
-				Schedule:    "tomorrow 2pm",
-				RandomDelay: 7,
-			},
-			wantBody: []string{"One", "Two", "Three"},
-		},
-		{
-			name:     "no front-matter plus two posts",
-			input:    "One\n---\nTwo\n",
-			wantBody: []string{"One", "Two"},
-		},
-		{
-			name:     "embedded dashes inside post body",
-			input:    "One --- still one\n---\nTwo\n",
-			wantBody: []string{"One --- still one", "Two"},
-		},
-		{
-			name:    "empty segment rejected",
-			input:   "One\n---\n \n---\nThree\n",
-			wantErr: "thread segment 2 is empty",
-		},
-		{
-			name:     "mixed CRLF and LF",
-			input:    "One\r\n---\nTwo\r\n---\nThree",
-			wantBody: []string{"One", "Two", "Three"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotFM, gotBody, err := parseThreadMarkdown(tt.input)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("error = %v, want containing %q", err, tt.wantErr)
+		{"settings", "---\n# where\naccounts: \"x, news\"\nschedule: next-slot\nother: 1\n---\nOne\n --- \nTwo\n", map[string]string{"accounts": "x, news", "schedule": "next-slot", "other": "1"}, []string{"One", "Two"}, ""},
+		{"no settings", "One\n\nmore\n---\nTwo -- dashes\n----\n", nil, []string{"One\n\nmore", "Two -- dashes\n----"}, ""},
+		{"a post between two lines", "---\nWe start here\n---\nTwo\n", nil, []string{"We start here", "Two"}, ""},
+		{"a link is no setting", "---\nhttps://example.org\n---\nTwo\n", nil, []string{"https://example.org", "Two"}, ""},
+		{"an empty post", "One\n---\n\n---\nThree\n", nil, nil, "post 2 of the thread is empty"},
+		{"a broken setting", "---\naccounts: x\nschedule tomorrow\n---\nOne\n", nil, nil, "schedule tomorrow"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			settings, posts, err := readThread(test.text)
+			if test.reason != "" {
+				if err == nil || !strings.Contains(err.Error(), test.reason) {
+					t.Errorf("err = %v, want %q", err, test.reason)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			if test.settings == nil && len(posts) > 0 && posts[0] == "" {
+				posts = posts[1:]
 			}
-			if gotFM != tt.wantFM {
-				t.Fatalf("frontmatter = %#v, want %#v", gotFM, tt.wantFM)
-			}
-			if strings.Join(gotBody, "\n---\n") != strings.Join(tt.wantBody, "\n---\n") {
-				t.Fatalf("segments = %#v, want %#v", gotBody, tt.wantBody)
+			if err != nil || !maps.Equal(settings, test.settings) || !reflect.DeepEqual(posts, test.posts) {
+				t.Errorf("settings = %v, posts = %q, err = %v", settings, posts, err)
 			}
 		})
 	}
 }
 
-func TestPostCreateScheduleFailureRecovery(t *testing.T) {
-	creates, schedules := 0, 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/workspaces":
-			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Production"}]`))
-		case "GET /api/v1/workspaces/ws-1/settings":
-			_, _ = w.Write([]byte(`{"timezone":"Europe/Lisbon"}`))
-		case "GET /api/v1/media":
-			_, _ = w.Write([]byte(`[]`))
-		case "POST /api/v1/publications":
-			creates++
-			_, _ = w.Write([]byte(`{"id":"post-1","revision":1,"status":"draft"}`))
-		case "POST /api/v1/publications/post-1/schedule":
-			schedules++
-			if schedules == 1 {
-				http.Error(w, `{"detail":"queue unavailable"}`, http.StatusConflict)
-				return
-			}
-			_, _ = w.Write([]byte(`{"message":"Scheduled","job_id":"job-1"}`))
-		case "GET /api/v1/publications/post-1":
-			_, _ = w.Write([]byte(`{"id":"post-1","revision":1,"status":"draft"}`))
-		case "PUT /api/v1/publications/post-1":
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Error(err)
-			}
-			if body["scheduled_at"] != "2099-01-02T12:00:00Z" {
-				t.Errorf("recovery time = %v", body["scheduled_at"])
-			}
-			_, _ = w.Write([]byte(`{"id":"post-1","revision":2,"status":"draft"}`))
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	args := []string{"--instance", srv.URL, "--token", "op_cli_test", "--workspace", "Production"}
-	_, err := executeRootCaptureStdout(t, append(args, "post", "create", "--content", "Hello", "--schedule", "2099-01-02T12:00:00Z")...)
-	recovery := "postmovo post schedule post-1 --at 2099-01-02T12:00:00Z"
-	if err == nil || !strings.Contains(err.Error(), "draft created") || !strings.Contains(err.Error(), recovery) || !strings.Contains(err.Error(), "queue unavailable") {
-		t.Fatalf("expected partial success and recovery command, got %v", err)
-	}
-	_, err = executeRootCaptureStdout(t, append(args, strings.Fields(strings.TrimPrefix(recovery, "postmovo "))...)...)
-	if err != nil {
-		t.Fatalf("recovery failed: %v", err)
-	}
-	if creates != 1 || schedules != 2 {
-		t.Fatalf("creates=%d schedules=%d", creates, schedules)
-	}
-}
-
-func TestPostCreateReportsAcceptedScheduleWhenStatusLookupFails(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/workspaces":
-			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Production"}]`))
-		case "GET /api/v1/workspaces/ws-1/settings":
-			_, _ = w.Write([]byte(`{"timezone":"Europe/Lisbon"}`))
-		case "GET /api/v1/media":
-			_, _ = w.Write([]byte(`[]`))
-		case "POST /api/v1/publications":
-			_, _ = w.Write([]byte(`{"id":"post-1","revision":1,"status":"draft"}`))
-		case "POST /api/v1/publications/post-1/schedule":
-			_, _ = w.Write([]byte(`{"message":"Scheduled","job_id":"job-1"}`))
-		case "GET /api/v1/publications/post-1":
-			http.Error(w, `{"detail":"status unavailable"}`, http.StatusServiceUnavailable)
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	_, err := executeRootCaptureStdout(t, "--instance", srv.URL, "--token", "op_cli_test", "--workspace", "Production", "post", "create", "--content", "Hello", "--schedule", "2099-01-02T12:00:00Z")
-	if err == nil || !strings.Contains(err.Error(), "created and scheduling accepted") || !strings.Contains(err.Error(), "postmovo post view post-1") || !strings.Contains(err.Error(), "status unavailable") {
-		t.Fatalf("expected accepted schedule and status recovery command, got %v", err)
-	}
-}
-
-func TestPostMediaUpdatePreservesMentionedThreadsAndIndependentVariants(t *testing.T) {
-	current := `{"id":"post-1","workspace_id":"ws-1","title":"Mentioned thread","source_text":"Hi @alice","content_profile":"thread","status":"draft","revision":7,"segments":[{"id":"source-1","body":"Hi @alice","settings":{"mentions":{"version":1,"spans":[{"start":3,"end":9,"text":"@alice","target":{"provider":"bluesky","kind":"person","id":"did:plc:ewvi7nxzyoun6zhxrhs64oiz"}}]}},"media":[{"id":"old-photo"}]},{"id":"source-2","body":"Keep the thread tail","settings":{},"media":[{"id":"tail-photo"}]}],"renditions":[{"social_account_id":"account-1","platform":"bluesky","output_profile":"bluesky.post","format_locked":false,"body":"Custom @bob","segments":[{"publication_segment_id":"source-1","body_override":"Custom @bob","settings":{"mentions":{"version":1,"spans":[{"start":7,"end":11,"text":"@bob","target":{"provider":"bluesky","kind":"person","id":"did:plc:z72i7hdynmk6r22z27h6tvur"}}]}}}]}]}`
-	var saved map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/workspaces":
-			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Production"}]`))
-		case "GET /api/v1/workspaces/ws-1/settings":
-			_, _ = w.Write([]byte(`{"timezone":"UTC"}`))
-		case "GET /api/v1/accounts":
-			_, _ = w.Write([]byte(`[{"id":"account-1","platform":"bluesky","account_username":"alice","is_active":true}]`))
-		case "GET /api/v1/media":
-			_, _ = w.Write([]byte(`{"media":[{"id":"media-2","mime_type":"image/png","url":"https://example.com/image.png"}],"total":1}`))
-		case "GET /api/v1/publications/post-1":
-			_, _ = w.Write([]byte(current))
-		case "PUT /api/v1/publications/post-1":
-			if err := json.NewDecoder(r.Body).Decode(&saved); err != nil {
-				t.Error(err)
-			}
-			_, _ = w.Write([]byte(current))
-		default:
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	_, err := executeRootCaptureStdout(t, "--instance", srv.URL, "--token", "op_cli_test", "--workspace", "Production", "post", "update", "post-1", "--media", "media-2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	segments, ok := saved["segments"].([]any)
-	if !ok || len(segments) != 2 {
-		t.Fatalf("media updates must preserve canonical thread authorship: %#v", saved)
-	}
-	first := segments[0].(map[string]any)
-	if first["body"] != "Hi @alice" || first["settings"].(map[string]any)["mentions"] == nil {
-		t.Fatalf("lost selected identity: %#v", first)
-	}
-	if first["media"].([]any)[0].(map[string]any)["media_id"] != "media-2" {
-		t.Fatalf("first media = %#v", first["media"])
-	}
-	tail := segments[1].(map[string]any)
-	if tail["body"] != "Keep the thread tail" || tail["media"].([]any)[0].(map[string]any)["media_id"] != "tail-photo" {
-		t.Fatalf("thread tail changed: %#v", tail)
-	}
-	if _, present := saved["renditions"]; present {
-		t.Fatal("shared attachment edits must retain independent account variants")
-	}
-
-	_, err = executeRootCaptureStdout(t, "--instance", srv.URL, "--token", "op_cli_test", "--workspace", "Production", "post", "update", "post-1", "--accounts", "account-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	variant := saved["renditions"].([]any)[0].(map[string]any)
-	if variant["output_profile"] != "bluesky.post" || variant["format_locked"] != false {
-		t.Fatalf("account selection must keep the existing format automatic: %#v", variant)
-	}
-	segment := variant["segments"].([]any)[0].(map[string]any)
-	if segment["body_override"] != "Custom @bob" || segment["settings"].(map[string]any)["mentions"] == nil {
-		t.Fatalf("account selection lost variant authorship: %#v", variant)
-	}
-	if _, present := variant["body"]; present {
-		t.Fatalf("account selection flattened the variant: %#v", variant)
-	}
-
-	current = strings.Replace(current, `"publication_segment_id":"source-1","body_override":"Custom @bob"`, `"id":"stored-segment","publication_segment_id":"source-1","body":"Custom @bob"`, 1)
-	var legacy map[string]any
-	if err := json.Unmarshal([]byte(current), &legacy); err != nil {
-		t.Fatal(err)
-	}
-	legacy["segments"] = legacy["segments"].([]any)[:1]
-	encoded, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	current = string(encoded)
-
-	for _, extra := range [][]string{nil, {"--content", "Prefix Hi @alice"}} {
-		args := append([]string{"--instance", srv.URL, "--token", "op_cli_test", "--workspace", "Production", "post", "update", "post-1", "--accounts", "account-1"}, extra...)
-		_, err = executeRootCaptureStdout(t, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		retained := saved["renditions"].([]any)[0].(map[string]any)["segments"].([]any)[0].(map[string]any)
-		if retained["body_override"] != "Custom @bob" || retained["settings"].(map[string]any)["mentions"] == nil {
-			t.Fatalf("account selection discarded legacy independent text: %#v", retained)
-		}
-	}
-}
-
-func TestSelectedMentionCommandsUseStructuredContracts(t *testing.T) {
-	const segments = `[{"body":"Hi @alice","settings":{"mentions":{"version":1,"spans":[{"start":3,"end":9,"text":"@alice","target":{"provider":"bluesky","kind":"person","id":"did:plc:ewvi7nxzyoun6zhxrhs64oiz"}}]}}},{"body":"Tail"}]`
-	path := filepath.Join(t.TempDir(), "segments.json")
-	if err := os.WriteFile(path, []byte(segments), 0600); err != nil {
-		t.Fatal(err)
-	}
-	creates := 0
-	prepares := 0
-	lookups := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/workspaces":
-			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Production"}]`))
-		case "GET /api/v1/workspaces/ws-1/settings":
-			_, _ = w.Write([]byte(`{"timezone":"UTC"}`))
-		case "GET /api/v1/media":
-			_, _ = w.Write([]byte(`{"media":[],"total":0}`))
-		case "GET /api/v1/accounts":
-			_, _ = w.Write([]byte(`[{"id":"account-1","slug":"alice","platform":"bluesky","is_active":true}]`))
-		case "GET /api/v1/accounts/account-1/mentions":
-			lookups++
-			if r.URL.Query().Get("query") != "A & B" {
-				t.Errorf("query=%s", r.URL.RawQuery)
-			}
-			_, _ = w.Write([]byte(`{"mode":"accounts","candidates":[]}`))
-		case "POST /api/v1/publications":
-			creates++
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Error(err)
-			}
-			values := body["segments"].([]any)
-			if len(values) != 2 || values[0].(map[string]any)["settings"] == nil {
-				t.Errorf("lost annotated thread: %#v", body)
-			}
-			if body["content_profile"] != "thread" {
-				t.Errorf("profile=%v", body["content_profile"])
-			}
-			if destinations, present := body["renditions"].([]any); present {
-				for _, entry := range destinations {
-					if entry.(map[string]any)["body"] != nil {
-						t.Errorf("structured input must inherit all source segments, got variant body %#v", entry)
-					}
-				}
-			}
-
-			_, _ = w.Write([]byte(`{"id":"post-1","revision":1,"status":"draft"}`))
-		case "POST /api/v1/media/original/prepare-image":
-			prepares++
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Error(err)
-			}
-			if body["account_id"] != "account-1" || body["alt_text"] != "" {
-				t.Errorf("prepare=%#v", body)
-			}
-			_, _ = w.Write([]byte(`{"status":"ready","media":{"id":"fitted","parent_media_id":"original"}}`))
-		default:
-			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	base := []string{"--instance", srv.URL, "--token", "op_cli_test", "--workspace", "Production", "--json"}
-	for _, command := range [][]string{{"account", "mentions", "alice", "--query", "A & B"}, {"post", "create", "--segments-file", path, "--accounts", "alice"}, {"media", "prepare-image", "original", "--account", "alice", "--output-profile", "bluesky.post", "--alt", ""}} {
-		if _, err := executeRootCaptureStdout(t, append(append([]string{}, base...), command...)...); err != nil {
+func TestAThreadBecomesOnePostWithBlocks(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"POST /publications": `{"id":"post-1"}`})
+	file := filepath.Join(t.TempDir(), "thread.md")
+	write := func(text string) {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if creates != 1 || prepares != 1 || lookups != 1 {
-		t.Fatalf("calls create=%d prepare=%d lookup=%d", creates, prepares, lookups)
-	}
+	write("---\r\naccounts: news\r\nrandom_delay: 5\r\n---\r\nOne\r\nmore\r\n---\r\nTwo\r\n")
+	server.mustRun(t, "thread", "create", file, "--accounts", "videos")
+	server.mustHaveWritten(t, `POST /publications {"content_profile":"thread","creation_preset":"thread","intent":"thread","random_delay_minutes":5,"segments":[{"body":"One\nmore","id":"segment-1"},{"body":"Two","id":"segment-2"}],"social_account_ids":["acc-2"],"source_text":"One\nmore\n\nTwo","title":"One"}`)
+	write("---\nrandom_delay: soon\n---\nOne\n")
+	server.mustRefuse(t, `random_delay cannot be "soon"`, "thread", "create", file)
 }

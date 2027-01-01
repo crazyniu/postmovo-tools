@@ -1,110 +1,92 @@
 package commands
 
 import (
-	"fmt"
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
-	"github.com/openpost/cli/internal/config"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/config"
 )
 
-func newWorkspaceCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "workspace",
-		Short: "Manage the active PostMovo workspace",
-	}
-	cmd.AddCommand(newWorkspaceListCmd())
-	cmd.AddCommand(newWorkspaceUseCmd())
-	cmd.AddCommand(newWorkspaceCreateCmd())
+func workspaceCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "workspace", Short: "Choose the workspace that commands work in"}
+	cmd.AddCommand(workspaceListCommand(), workspaceUseCommand(), workspaceCreateCommand())
 	return cmd
 }
 
-func newWorkspaceListCmd() *cobra.Command {
+func readWorkspaceSettings(ctx context.Context, client *api.Client, workspaceID string) (*workspaceSettings, error) {
+	_, settings, err := api.Call[workspaceSettings](ctx, client, http.MethodGet, "/workspaces/"+url.PathEscape(workspaceID)+"/settings", nil, nil)
+	return settings, err
+}
+
+func workspaceListCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "list",
-		Short: "List workspaces",
-		Args:  cobra.NoArgs,
+		Use: "list", Short: "List the workspaces your key opens", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
-			workspaces, err := client.ListWorkspaces(cmd.Context())
+			workspaces, err := client.Workspaces(cmd.Context())
 			if err != nil {
 				return err
 			}
-			return printList(cfg, workspaces, []string{"CURRENT", "ID", "NAME", "CREATED"}, "", func(ws api.Workspace) []string {
-				current := ""
-				if ws.ID == cfg.Profile.WorkspaceID || ws.Name == cfg.Profile.WorkspaceName || ws.ID == cfg.Workspace || ws.Name == cfg.Workspace {
+			return showList(cfg, workspaces, []string{"CURRENT", "ID", "NAME", "CREATED"}, "", func(item api.Item[api.Workspace]) []string {
+				workspace, current := item.View, ""
+				wanted := firstGiven(cfg.Workspace, cfg.Profile.WorkspaceID, cfg.Profile.WorkspaceName)
+				if wanted == workspace.ID || strings.EqualFold(wanted, workspace.Name) {
 					current = "*"
 				}
-				return []string{current, ws.ID, ws.Name, ws.CreatedAt.Format("2006-01-02 15:04:05")}
+				return []string{current, workspace.ID, workspace.Name, workspace.CreatedAt}
 			})
 		},
 	}
 }
 
-func newWorkspaceUseCmd() *cobra.Command {
+func workspaceUseCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "use <name-or-id>",
-		Short: "Set the active workspace for the current profile",
-		Args:  cobra.ExactArgs(1),
+		Use: "use <name-or-id>", Short: "Choose the workspace that is used from now on", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
-			workspaces, err := client.ListWorkspaces(cmd.Context())
+			workspace, err := workspaceNamed(cmd.Context(), client, args[0])
 			if err != nil {
 				return err
 			}
-			ws, err := findWorkspace(workspaces, args[0])
-			if err != nil {
-				return err
-			}
-			if err := updateProfile(cfg.ProfileName, func(prof *config.Profile) {
-				prof.WorkspaceID = ws.ID
-				prof.WorkspaceName = ws.Name
-			}); err != nil {
-				return err
-			}
-			printerFrom(cfg).Printf("Using workspace %q.", ws.Name)
-			return nil
+			return useWorkspace(cfg, workspace, "Using workspace %q.")
 		},
 	}
 }
 
-func newWorkspaceCreateCmd() *cobra.Command {
+func workspaceCreateCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "create <name>",
-		Short: "Create a workspace",
-		Args:  cobra.ExactArgs(1),
+		Use: "create <name>", Short: "Make a workspace and use it from now on", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, err := authenticatedRuntime(cmd)
+			cfg, client, err := signedInRuntime(cmd)
 			if err != nil {
 				return err
 			}
-			ws, err := client.CreateWorkspace(cmd.Context(), api.CreateWorkspaceInput{Name: args[0]})
+			_, workspace, err := api.Call[api.Item[api.Workspace]](cmd.Context(), client, http.MethodPost, "/workspaces", nil, map[string]string{"name": args[0]})
 			if err != nil {
 				return err
 			}
-			if err := updateProfile(cfg.ProfileName, func(prof *config.Profile) {
-				prof.WorkspaceID = ws.ID
-				prof.WorkspaceName = ws.Name
-			}); err != nil {
-				return err
-			}
-			return printerFrom(cfg).Resultf(ws, "Created workspace %q.", ws.Name)
+			return useWorkspace(cfg, workspace, "Created workspace %q and using it.")
 		},
 	}
 }
 
-func findWorkspace(workspaces []api.Workspace, selector string) (*api.Workspace, error) {
-	for i := range workspaces {
-		if workspaces[i].ID == selector || workspaces[i].Name == selector {
-			return &workspaces[i], nil
-		}
+func useWorkspace(cfg *config.Settings, workspace *api.Item[api.Workspace], message string) error {
+	profile := cfg.Profile
+	profile.WorkspaceID, profile.WorkspaceName = workspace.View.ID, workspace.View.Name
+	cfg.File.Profiles[cfg.ProfileName] = profile
+	if err := cfg.File.Save(); err != nil {
+		return err
 	}
-	return nil, fmt.Errorf("workspace %q not found", selector)
+	return writerOf(cfg).Done(workspace, message, workspace.View.Name)
 }

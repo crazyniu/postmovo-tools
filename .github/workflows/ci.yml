@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: "24.19.0"
       - run: bun install --frozen-lockfile
-      - name: The n8n node follows the API contract
+      - name: The SDK follows the API contract
         run: bun run check:contract
       - name: Types, tests, builds, lint
         run: bun run check:packages

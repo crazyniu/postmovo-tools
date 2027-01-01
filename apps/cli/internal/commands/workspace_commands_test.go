@@ -165,6 +165,9 @@ func TestReschedulingMovesTheNamedAccountsOnly(t *testing.T) {
 	})
 	server.mustRun(t, "post", "reschedule", "post-1", "videos", "--at", "2030-01-01T10:00:00Z")
 	server.mustRefuse(t, "no variant", "post", "reschedule", "post-2", "videos", "--at", "2030-01-01T10:00:00Z")
+	// An unset shell variable arrives as an empty account.
+	server.mustRefuse(t, "an account is required", "post", "reschedule", "post-1", "", "--at", "2030-01-01T10:00:00Z")
+	server.mustRefuse(t, "an account is required", "account", "rename", "", "--slug", "new-name")
 	server.mustHaveWritten(t, `POST /publications/post-1/variants/var-2/reschedule {"expected_revision":6,"other_variant_ids":[],"scheduled_at":"2030-01-01T10:00:00Z"}`)
 }
 

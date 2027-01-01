@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 // planNames are what people read. The API keeps the plans' IDs.
@@ -29,11 +29,11 @@ func usageRow(name string, used int64, limit *int64) []string {
 	return []string{name, strconv.FormatInt(used, 10), strconv.FormatInt(*limit, 10)}
 }
 
-func newUsageCmd() *cobra.Command {
+func usageCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "usage", Short: "Show API requests, channels and members against the plan", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -71,23 +71,23 @@ func newUsageCmd() *cobra.Command {
 				rows = append(rows, usageRow(count.name, count.Used, limit))
 			}
 			rows = append(rows, usageRow("channels", plan.Connected, plan.Limits.Channels), usageRow("members", plan.Members, plan.Limits.Users))
-			p := printerFrom(cfg)
+			p := writerOf(cfg)
 			if plan.Enabled && !cfg.AsJSON {
-				p.Printf("Plan: %s", cmp.Or(planNames[plan.Plan], plan.Plan))
+				p.Line("Plan: %s", cmp.Or(planNames[plan.Plan], plan.Plan))
 			}
-			return p.ResultTable(map[string]json.RawMessage{"api": rawAPI, "plan": rawPlan}, []string{"WHAT", "USED", "LIMIT"}, rows)
+			return p.ResultRows(map[string]json.RawMessage{"api": rawAPI, "plan": rawPlan}, []string{"WHAT", "USED", "LIMIT"}, rows)
 		},
 	}
 }
 
-func newAuthTokenCreateCmd() *cobra.Command {
+func authTokenCreateCommand() *cobra.Command {
 	var scope, expires string
 	var allWorkspaces bool
 	cmd := &cobra.Command{
 		Use: "create <name>", Short: "Create an API key and show it once", Args: cobra.ExactArgs(1),
 		Long: "Create an API key for the active workspace and show it once. Choose the smallest access that does the job.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -111,7 +111,7 @@ func newAuthTokenCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).Resultf(raw, "Created key %s, access %s, expires %s.\nThe key, shown only now: %s", created.Item.ID, created.Item.Scope, tokenTime(created.Item.ExpiresAt, "never"), created.Token)
+			return writerOf(cfg).Done(raw, "Created key %s, access %s, expires %s.\nThe key, shown only now: %s", created.Item.ID, created.Item.Scope, keyTime(created.Item.ExpiresAt, "never"), created.Token)
 		},
 	}
 	cmd.Flags().StringVar(&scope, "scope", "api:read", "api:read, api:write, mcp:read, mcp:full or cli:full")

@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/openpost/cli/internal/api"
+	"github.com/postmovo/postmovo/apps/cli/internal/api"
 )
 
 type channelOption struct {
@@ -41,7 +41,7 @@ type channelCapability struct {
 	} `json:"setting_groups"`
 }
 
-func newAccountSettingsCmd() *cobra.Command {
+func accountSettingsCommand() *cobra.Command {
 	var format, media string
 	cmd := &cobra.Command{
 		Use: "settings <account>", Short: "Show the formats, limits and settings an account accepts", Args: cobra.ExactArgs(1),
@@ -52,7 +52,7 @@ func newAccountSettingsCmd() *cobra.Command {
 			"of its text, media_item is one file.",
 		Example: "postmovo account settings my-pinterest --format pinterest.image_pin",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -61,7 +61,7 @@ func newAccountSettingsCmd() *cobra.Command {
 				return err
 			}
 			attached := []map[string]string{}
-			for _, id := range splitCSV(media) {
+			for _, id := range commaParts(media) {
 				attached = append(attached, map[string]string{"media_id": id})
 			}
 			request := map[string]any{
@@ -91,13 +91,13 @@ func newAccountSettingsCmd() *cobra.Command {
 			if format != "" && capability.OutputProfile != format {
 				return fmt.Errorf("%s has no format %s; it has %s", args[0], format, strings.Join(formats, ", "))
 			}
-			p := printerFrom(cfg)
+			p := writerOf(cfg)
 			if cfg.AsJSON {
-				return p.PrintJSON(resolved.Accounts[0])
+				return p.JSON(resolved.Accounts[0])
 			}
-			p.Printf("Format %s (all: %s)", capability.OutputProfile, strings.Join(formats, ", "))
+			p.Line("Format %s (all: %s)", capability.OutputProfile, strings.Join(formats, ", "))
 			if capability.TextLimit > 0 {
-				p.Printf("Text limit %d", capability.TextLimit)
+				p.Line("Text limit %d", capability.TextLimit)
 			}
 			rows := [][]string{}
 			for _, group := range capability.SettingGroups {
@@ -109,10 +109,10 @@ func newAccountSettingsCmd() *cobra.Command {
 					if setting.OptionsSource != "" {
 						values = "source " + setting.OptionsSource
 					}
-					rows = append(rows, []string{setting.Key, setting.Type, setting.Scope, yesNo(setting.Required), emptyDash(values)})
+					rows = append(rows, []string{setting.Key, setting.Type, setting.Scope, yesOrNo(setting.Required), orDash(values)})
 				}
 			}
-			p.Table([]string{"KEY", "TYPE", "SCOPE", "REQUIRED", "VALUES"}, rows)
+			p.Rows([]string{"KEY", "TYPE", "SCOPE", "REQUIRED", "VALUES"}, rows)
 			return nil
 		},
 	}
@@ -121,7 +121,7 @@ func newAccountSettingsCmd() *cobra.Command {
 	return cmd
 }
 
-func newAccountOptionsCmd() *cobra.Command {
+func accountOptionsCommand() *cobra.Command {
 	var search, parent, region, language, cursor string
 	var limit int
 	cmd := &cobra.Command{
@@ -132,7 +132,7 @@ func newAccountOptionsCmd() *cobra.Command {
 			if limit < 1 || limit > 100 {
 				return fmt.Errorf("--limit must be from 1 to 100")
 			}
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -158,11 +158,11 @@ func newAccountOptionsCmd() *cobra.Command {
 			for i, option := range page.Options {
 				rows[i] = []string{option.Value, option.Label}
 			}
-			if err := printerFrom(cfg).ResultTable(raw, []string{"VALUE", "LABEL"}, rows); err != nil {
+			if err := writerOf(cfg).ResultRows(raw, []string{"VALUE", "LABEL"}, rows); err != nil {
 				return err
 			}
 			if !cfg.AsJSON && page.NextCursor != "" {
-				printerFrom(cfg).Printf("Next page: --cursor %s", page.NextCursor)
+				writerOf(cfg).Line("Next page: --cursor %s", page.NextCursor)
 			}
 			return nil
 		},
@@ -177,7 +177,7 @@ func newAccountOptionsCmd() *cobra.Command {
 	return cmd
 }
 
-func newAccountCreateOptionCmd() *cobra.Command {
+func accountCreateOptionCommand() *cobra.Command {
 	var board, description string
 	var secret bool
 	cmd := &cobra.Command{
@@ -185,7 +185,7 @@ func newAccountCreateOptionCmd() *cobra.Command {
 		Long:    "Create a Pinterest board, or a section of one, on the network at once. The source is pinterest_boards or pinterest_sections. The answer has the value for a post's settings. Delete it on Pinterest; PostMovo can't.",
 		Example: "postmovo account create-option my-pinterest pinterest_boards \"Winter recipes\"\npostmovo account create-option my-pinterest pinterest_sections Soups --board 549755885175",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, client, workspaceID, err := workspaceRuntime(cmd)
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
 				return err
 			}
@@ -206,7 +206,7 @@ func newAccountCreateOptionCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printerFrom(cfg).ResultTable(raw, []string{"VALUE", "LABEL"}, [][]string{{option.Value, option.Label}})
+			return writerOf(cfg).ResultRows(raw, []string{"VALUE", "LABEL"}, [][]string{{option.Value, option.Label}})
 		},
 	}
 	cmd.Flags().StringVar(&board, "board", "", "ID of the board a section belongs to")

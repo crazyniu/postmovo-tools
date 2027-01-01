@@ -1,20 +1,22 @@
+import type { Workspace } from "../api.generated.js";
 import type { HttpClient } from "../client.js";
-import type { Workspace } from "../types.js";
 
-/** Workspaces the token can open. */
 export class Workspaces {
-  constructor(private readonly http: HttpClient) {}
+  readonly #http: HttpClient;
 
-  /**
-   * Lists the workspaces the token can open. Use an ID from the result as `workspaceId`.
-   * @returns The workspaces.
-   */
-  async list(): Promise<Workspace[]> {
-    return (await this.http.get("/api/v1/workspaces")) as Workspace[];
+  constructor(http: HttpClient) {
+    this.#http = http;
   }
 
-  /** Creates a workspace named `name`. */
+  async list(): Promise<Workspace[]> {
+    return (await this.#http.get<Workspace[] | null>("/workspaces")) ?? [];
+  }
+
+  /**
+   * The answer holds the new workspace's `id`, `name`, `organization_id` and
+   * `created_at`; `list` has the other fields.
+   */
   async create(name: string): Promise<Workspace> {
-    return (await this.http.post("/api/v1/workspaces", { name })) as Workspace;
+    return this.#http.post<Workspace>("/workspaces", { name });
   }
 }
