@@ -16752,9 +16752,6 @@
 						},
 						"type": ["array", "null"]
 					},
-					"recovery_possible": {
-						"type": "boolean"
-					},
 					"removed": {
 						"items": {
 							"enum": ["access", "content", "connected_assets"],
@@ -16776,14 +16773,7 @@
 						"type": "string"
 					}
 				},
-				"required": [
-					"workspace_id",
-					"workspace_name",
-					"removed",
-					"retained",
-					"recovery_possible",
-					"blockers"
-				],
+				"required": ["workspace_id", "workspace_name", "removed", "retained", "blockers"],
 				"type": "object"
 			},
 			"WorkspaceGrantInput": {
