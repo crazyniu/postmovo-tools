@@ -37,7 +37,7 @@ func approvalCommand() *cobra.Command {
 func approvalListCommand() *cobra.Command {
 	var postID, cursor string
 	cmd := &cobra.Command{
-		Use: "list", Short: "List posts that wait for approval", Args: cobra.NoArgs,
+		Use: "list", Short: "List posts that wait for your approval", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, client, workspaceID, err := signedInWorkspace(cmd)
 			if err != nil {
@@ -77,7 +77,7 @@ func approvalListCommand() *cobra.Command {
 				return err
 			}
 			if more && !cfg.AsJSON {
-				writerOf(cfg).Line("More posts wait for approval than are shown.")
+				writerOf(cfg).Line("More posts wait for your approval than are shown.")
 				if nextCursor != "" {
 					writerOf(cfg).Line("Next page: --cursor %s", nextCursor)
 				}

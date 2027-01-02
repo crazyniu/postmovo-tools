@@ -81,7 +81,7 @@ func newLibrary(t *testing.T, session string) *library {
 			_, _ = io.WriteString(w, `{"media":[{"id":"media-1","alt_text":"A kite"}]}`)
 		case "PUT /direct":
 			l.parts["direct"] = string(body)
-		case "PATCH /media/media-1", "POST /abort":
+		case "PATCH /media/media-1", "POST /media/upload-session/media-1/abort":
 			l.requests[len(l.requests)-1] += " " + string(body)
 			_, _ = io.WriteString(w, `{}`)
 		default:
@@ -115,7 +115,7 @@ func (l *library) count(request string) int {
 
 const (
 	wholeFile = `{"media_id":"media-1","complete_url":"/api/v1/complete","upload":{"mode":"single","method":"PUT","url":"STORAGE/file","headers":{"Content-Type":"image/png","Host":"wrong.example","Content-Length":"1"}}}`
-	fiveParts = `{"media_id":"media-1","complete_url":"/api/v1/complete","upload":{"mode":"multipart","multipart":{"part_size":4,"part_count":5,"parts_url":"/api/v1/parts","abort_url":"/api/v1/abort","max_parts_per_request":2}}}`
+	fiveParts = `{"media_id":"media-1","complete_url":"/api/v1/complete","upload":{"mode":"multipart","multipart":{"part_size":4,"part_count":5,"parts_url":"/api/v1/parts","max_parts_per_request":2}}}`
 	eighteen  = "aaaabbbbccccddddee"
 )
 
@@ -179,7 +179,7 @@ func TestPartsArriveAfterFailuresThatPass(t *testing.T) {
 		}
 	}
 	// Three batches of at most two addresses, and one new address.
-	if l.count("POST /parts") != 4 || l.count("POST /abort") != 0 {
+	if l.count("POST /parts") != 4 || l.count("POST /media/upload-session/media-1/abort") != 0 {
 		t.Errorf("requests = %v", l.requests)
 	}
 }
@@ -201,8 +201,16 @@ func TestAFileThatCannotBeSentIsTakenBack(t *testing.T) {
 	if _, err := canceled.send(ctx, t, eighteen); err == nil {
 		t.Error("a canceled file was reported as sent")
 	}
-	for name, l := range map[string]*library{"refused": refused, "canceled": canceled} {
-		if l.count(`POST /abort {"workspace_id":"ws-1"}`) != 1 || l.count("POST /complete") != 0 {
+	whole := newLibrary(t, wholeFile)
+	whole.stored = func(w http.ResponseWriter, _ *http.Request, _ string) bool {
+		w.WriteHeader(http.StatusBadRequest)
+		return false
+	}
+	if _, err := whole.send(t.Context(), t, eighteen); err == nil {
+		t.Error("a refused file was reported as sent")
+	}
+	for name, l := range map[string]*library{"refused": refused, "canceled": canceled, "whole": whole} {
+		if l.count(`POST /media/upload-session/media-1/abort {"workspace_id":"ws-1"}`) != 1 || l.count("POST /complete") != 0 {
 			t.Errorf("%s: requests = %v", name, l.requests)
 		}
 	}
@@ -227,6 +235,19 @@ func TestTheFileIsReadyOnlyWhenItWasChecked(t *testing.T) {
 				t.Errorf("asked %d times, err = %v", asked, err)
 			}
 		})
+	}
+}
+
+func TestAFileNobodyWaitsForIsTakenBack(t *testing.T) {
+	l := newLibrary(t, wholeFile)
+	l.completed = []int{202}
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := l.send(ctx, t, "a picture"); err == nil {
+		t.Error("a file that is still checked was reported as ready")
+	}
+	if l.count("POST /complete") == 0 || l.count("POST /media/upload-session/media-1/abort") != 1 {
+		t.Errorf("requests = %v", l.requests)
 	}
 }
 

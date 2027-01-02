@@ -68,7 +68,6 @@ type multipartPlan struct {
 	PartSize           int64  `json:"part_size"`
 	PartCount          int    `json:"part_count"`
 	PartsURL           string `json:"parts_url"`
-	AbortURL           string `json:"abort_url"`
 	MaxPartsPerRequest int    `json:"max_parts_per_request"`
 }
 
@@ -133,9 +132,14 @@ func (c *Client) UploadFile(ctx context.Context, workspaceID, path, altText stri
 		err = fmt.Errorf("this version cannot send a file the way the server asks for (%s); update postmovo", session.Upload.Mode)
 	}
 	if err != nil {
+		sending.abort(ctx)
 		return Item[Media]{}, err
 	}
-	return sending.complete(ctx)
+	media, err := sending.complete(ctx)
+	if err != nil && ctx.Err() != nil {
+		sending.abort(ctx)
+	}
+	return media, err
 }
 
 // knownMedia gives a file that was there before its new description.
@@ -221,11 +225,10 @@ func (u *upload) put(ctx context.Context, method, target string, headers map[str
 	return err
 }
 
-// inParts sends the parts side by side. A failure of one stops the others and
-// tells the server to drop what it has.
+// inParts sends the parts side by side. A failure of one stops the others.
 func (u *upload) inParts(ctx context.Context) error {
 	plan := u.session.Upload.Multipart
-	if plan == nil || plan.PartSize < 1 || plan.MaxPartsPerRequest < 1 || plan.PartsURL == "" || plan.AbortURL == "" ||
+	if plan == nil || plan.PartSize < 1 || plan.MaxPartsPerRequest < 1 || plan.PartsURL == "" ||
 		int64(plan.PartCount) != (u.size+plan.PartSize-1)/plan.PartSize {
 		return errors.New("the server's plan for the parts of this file is not complete")
 	}
@@ -255,14 +258,10 @@ func (u *upload) inParts(ctx context.Context) error {
 	}
 	close(parts)
 	workers.Wait()
-	err := context.Cause(sending)
-	if err == nil {
-		err = u.unchanged()
+	if err := context.Cause(sending); err != nil {
+		return err
 	}
-	if err != nil {
-		u.abort(ctx, plan)
-	}
-	return err
+	return u.unchanged()
 }
 
 // handOut signs addresses only as fast as the parts are sent, because they
@@ -344,10 +343,11 @@ func (u *upload) part(ctx context.Context, part partAddress) (int64, error) {
 	}
 }
 
-func (u *upload) abort(ctx context.Context, plan *multipartPlan) {
+// abort tells the server to drop what it has, because the file keeps its room until then.
+func (u *upload) abort(ctx context.Context) {
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), abortTimeout)
 	defer stop()
-	_, _ = u.client.sendOnce(ctx, http.MethodPost, plan.AbortURL, map[string]string{"workspace_id": u.workspaceID}, nil)
+	_, _ = u.client.sendOnce(ctx, http.MethodPost, "/media/upload-session/"+url.PathEscape(u.session.MediaID)+"/abort", map[string]string{"workspace_id": u.workspaceID}, nil)
 }
 
 // complete asks until the server has checked the file. Asking again is safe.

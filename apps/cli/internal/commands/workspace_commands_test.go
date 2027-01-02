@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -205,6 +206,10 @@ func TestAnAccountMovesWithAllItsVersions(t *testing.T) {
 			t.Errorf("free times asked for: %v", asked)
 		}
 	}
+	server.status["POST /publications/post-1/variants/cakes/reschedule"] = http.StatusConflict
+	if _, err := server.run(t, "post", "reschedule", "post-1", "news", "--at", "next-slot"); err == nil || !strings.Contains(err.Error(), "1 of 2 destinations have their new time") {
+		t.Errorf("a move that stops half way says: %v", err)
+	}
 }
 
 func TestListFiltersAndRestoredMedia(t *testing.T) {
@@ -221,6 +226,14 @@ func TestListFiltersAndRestoredMedia(t *testing.T) {
 			t.Errorf("%s = %v, want %s", name, query[name], want)
 		}
 	}
+	server.mustRun(t, "post", "list", "--accounts", "news,videos", "--tags", "launch")
+	query = server.reads[len(server.reads)-1].query
+	for name, want := range map[string]string{"account_ids": "acc-1,acc-2", "tag_ids": "tag-1"} {
+		if len(query[name]) != 1 || query[name][0] != want {
+			t.Errorf("%s = %v, want %s", name, query[name], want)
+		}
+	}
+	server.mustRefuse(t, "no active account for", "post", "list", "--accounts", "nobody")
 	server.mustRefuse(t, "--from", "post", "list", "--from", "yesterday")
 	server.mustRun(t, "media", "list", "--trash", "--search", "cat")
 	if query = server.reads[len(server.reads)-1].query; query["lifecycle"][0] != "trash" || query["search"][0] != "cat" {

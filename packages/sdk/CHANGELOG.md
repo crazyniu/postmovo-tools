@@ -1,5 +1,11 @@
 # Changes
 
+## 1.2.5
+
+- `posts.list` takes `account_ids` and `tag_ids`.
+- An upload that breaks off, or is stopped, gives its room back.
+- The types know notes about people, translations of comments and what can be changed on a published post.
+
 ## 1.2.4
 
 - `media.upload` gives a file the workspace has already with its stored name, alt text and size, not with the ones of the call.

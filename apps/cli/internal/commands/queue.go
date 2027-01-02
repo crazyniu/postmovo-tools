@@ -283,13 +283,17 @@ func moveToQueueTimes(cmd *cobra.Command, client *api.Client, post *api.Publicat
 		moved.Destinations = append(moved.Destinations, queuedDestination{AccountID: accountID, ScheduledAt: at})
 		together[at] = append(together[at], version)
 	}
-	revision := post.Revision
+	revision, done := post.Revision, 0
 	for _, at := range slices.Sorted(maps.Keys(together)) {
 		_, answer, err := reschedule(cmd, client, post.ID, revision, together[at], at)
+		if err != nil && done > 0 {
+			return nil, fmt.Errorf("%d of %d destinations have their new time, the others keep the old one (see `postmovo post show %s`): %w", done, len(versions), post.ID, err)
+		}
 		if err != nil {
 			return nil, err
 		}
 		revision = answer.Revision
+		done += len(together[at])
 	}
 	return moved, nil
 }
@@ -328,6 +332,54 @@ func postUnpublishCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&targetKey, "target-key", "", "which one, when the post went to several places on this account; see target_key in post view --json")
+	return cmd
+}
+
+func postEditPublishedCommand() *cobra.Command {
+	var body, file, title, targetKey string
+	var part int
+	cmd := &cobra.Command{
+		Use: "edit-published <post-id> <account>", Short: "Change the text of a published post on its network", Args: cobra.ExactArgs(2),
+		Long: "Change the text of a published post on one network, and in PostMovo. Works on Mastodon, Discord, Telegram, WordPress, DEV and Tumblr. Pictures, videos and tags stay. A post that is not out yet is changed with `postmovo post update`.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			text, err := textOfFlags(cmd, body, file)
+			if err != nil {
+				return err
+			}
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
+			}
+			accountID, err := resolveAccount(cmd, client, workspaceID, args[1])
+			if err != nil {
+				return err
+			}
+			if err := askYes(cfg, fmt.Sprintf("Change the published text of post %s on %s?", args[0], args[1])); err != nil {
+				return err
+			}
+			change := map[string]any{"text": text, "part": part}
+			if cmd.Flags().Changed("title") {
+				change["title"] = title
+			}
+			var place url.Values
+			if targetKey != "" {
+				place = url.Values{"target_key": {targetKey}}
+			}
+			raw, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPut,
+				"/publications/"+url.PathEscape(args[0])+"/renditions/"+url.PathEscape(accountID)+"/published-text", place, change)
+			if err != nil {
+				return err
+			}
+			return writerOf(cfg).Done(raw, "Changed %s on %s.", args[0], args[1])
+		},
+	}
+	cmd.Flags().StringVar(&body, "content", "", "the whole new text")
+	cmd.Flags().StringVar(&file, "file", "", "read the text from a file or '-' for stdin")
+	cmd.Flags().StringVar(&title, "title", "", "new title on WordPress, DEV and Tumblr; without it the title stays")
+	cmd.Flags().IntVar(&part, "part", 1, "which post of a thread, counted from 1")
+	cmd.Flags().StringVar(&targetKey, "target-key", "", "which one, when the post went to several places on this account; see target_key in post view --json")
+	cmd.MarkFlagsOneRequired("content", "file")
+	cmd.MarkFlagsMutuallyExclusive("content", "file")
 	return cmd
 }
 

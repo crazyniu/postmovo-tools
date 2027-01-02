@@ -5,11 +5,14 @@ package bridge
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"strings"
@@ -58,6 +61,13 @@ func New(endpoint, token, userAgent string) *Bridge {
 type message struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
+	Params struct {
+		Name string `json:"name"`
+		URI  string `json:"uri"`
+		Meta struct {
+			Version string `json:"io.modelcontextprotocol/protocolVersion"`
+		} `json:"_meta"`
+	} `json:"params"`
 	Error  json.RawMessage `json:"error"`
 	Result struct {
 		ProtocolVersion string `json:"protocolVersion"`
@@ -65,6 +75,28 @@ type message struct {
 }
 
 func (m message) isRequest() bool { return m.ID != nil && m.Method != "" }
+
+// headers say again what the message says. Since 2026-07-28 every message names its version,
+// and a server refuses one whose headers do not agree with it. Before, the version was the
+// one that initialize had agreed on.
+func (m message) headers(agreed string) map[string]string {
+	if m.Params.Meta.Version == "" {
+		return map[string]string{"MCP-Protocol-Version": agreed}
+	}
+	return map[string]string{
+		"MCP-Protocol-Version": m.Params.Meta.Version, "Mcp-Method": m.Method, "Mcp-Name": headerText(cmp.Or(m.Params.Name, m.Params.URI)),
+	}
+}
+
+// headerText writes a value in the form of the protocol when a header cannot carry it as it is.
+func headerText(value string) string {
+	plain := value == strings.TrimSpace(value) && !strings.HasPrefix(value, "=?base64?") &&
+		!strings.ContainsFunc(value, func(char rune) bool { return char < ' ' || char > '~' })
+	if plain {
+		return value
+	}
+	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(value)) + "?="
+}
 
 // Run carries messages until the input ends and every request has its answer.
 func (b *Bridge) Run(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -118,11 +150,13 @@ func (b *Bridge) send(ctx context.Context, frame *frame, asked message) error {
 	if err != nil {
 		return err
 	}
-	version, _ := b.version.Load().(string)
-	for name, value := range map[string]string{
+	agreed, _ := b.version.Load().(string)
+	headers := asked.headers(agreed)
+	maps.Copy(headers, map[string]string{
 		"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "User-Agent": b.userAgent,
-		"Authorization": "Bearer " + b.token, "MCP-Protocol-Version": version,
-	} {
+		"Authorization": "Bearer " + b.token,
+	})
+	for name, value := range headers {
 		if value != "" {
 			request.Header.Set(name, value)
 		}

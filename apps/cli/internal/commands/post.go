@@ -27,7 +27,7 @@ func postCommand() *cobra.Command {
 		postCreateCommand(), postImportCommand(), postListCommand(), postViewCommand(), postUpdateCommand(), postDeleteCommand(), postValidateCommand(),
 		postScheduleCommand(), postQueueCommand(), postRescheduleCommand(), postWaitCommand(),
 		postActionCommand("cancel", "Stop a scheduled post; it becomes a draft again"), postActionCommand("publish-now", "Publish a post now"), postRetryCommand(),
-		postVariantsCommand(), postDeleteVariantCommand(), postEventsCommand(), postUnpublishCommand(), postPinCommand(true), postPinCommand(false),
+		postVariantsCommand(), postDeleteVariantCommand(), postEventsCommand(), postUnpublishCommand(), postEditPublishedCommand(), postPinCommand(true), postPinCommand(false),
 		postReplyCommand(), postCommentsCommand(), postReplyCommentCommand(), postHideCommentCommand(), postDeleteCommentCommand(),
 	)
 	return cmd
@@ -43,7 +43,7 @@ func printAction(cfg *config.Settings, raw json.RawMessage, result *api.ActionRe
 }
 
 func postListCommand() *cobra.Command {
-	var status, profile, search, network, from, before string
+	var status, profile, search, network, accounts, tags, from, before string
 	var limit, offset int
 	cmd := &cobra.Command{
 		Use: "list", Short: "List posts", Args: cobra.NoArgs,
@@ -59,6 +59,15 @@ func postListCommand() *cobra.Command {
 					return err
 				}
 			}
+			accountIDs, _, err := channelsNamed(cmd, client, workspaceID, commaParts(accounts))
+			if err != nil {
+				return err
+			}
+			tagIDs, err := resolveTags(cmd, client, workspaceID, commaParts(tags))
+			if err != nil {
+				return err
+			}
+			filters["account_ids"], filters["tag_ids"] = strings.Join(accountIDs, ","), strings.Join(tagIDs, ",")
 			ctx, limit := listPages(cmd, limit)
 			_, posts, err := api.Call[[]*api.Publication](ctx, client, http.MethodGet, "/publications", pageQuery(filters, limit, offset), nil)
 			if err != nil {
@@ -73,6 +82,8 @@ func postListCommand() *cobra.Command {
 	cmd.Flags().StringVar(&profile, "content-profile", "", "only one kind of post")
 	cmd.Flags().StringVar(&search, "search", "", "words in the title or the text")
 	cmd.Flags().StringVar(&network, "platform", "", "only posts for one network")
+	cmd.Flags().StringVar(&accounts, "accounts", "", "only posts for these accounts, separated by commas")
+	cmd.Flags().StringVar(&tags, "tags", "", "only posts with one of these tags, by name or ID, separated by commas")
 	cmd.Flags().StringVar(&from, "from", "", "only posts from this day on, such as 2027-01-31, or from an RFC 3339 time on")
 	cmd.Flags().StringVar(&before, "before", "", "only posts before this day or time")
 	cmd.Flags().IntVar(&limit, "limit", 0, "how many posts to list")

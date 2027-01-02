@@ -17,7 +17,7 @@
 - **`--yes` answers every question**, also those that delete. Use it only for what a person has agreed to.
 - **Repeat a create only with its name.** Give `--request-id` from the start. When a create breaks off, the error names the ID to repeat it with; then no second post is made. Run other changes again only when `retryable` is `true`.
 - **Repair one channel at a time:** `postmovo post view <post-id>`, then `postmovo post retry <post-id> <account>`. Never publish the whole post again.
-- **`post delete` leaves what is published on the networks.** `post unpublish` takes it off and cannot be undone.
+- **`post delete` leaves what is published on the networks.** `post unpublish` takes it off and cannot be undone. `post edit-published` changes the text of what is out, on networks that allow it.
 
 ## A whole run
 

@@ -44,6 +44,7 @@ interface Session {
   url: string;
   headers: Record<string, string>;
   completeUrl: string;
+  abortUrl: string;
   parts?: PartPlan;
 }
 
@@ -52,7 +53,6 @@ interface PartPlan {
   count: number;
   perRequest: number;
   signUrl: string;
-  abortUrl: string;
 }
 
 interface SignedPart {
@@ -73,14 +73,24 @@ export async function uploadMedia(
     input.onProgress?.(1);
     return (answer as { media: MediaUploadResult }).media;
   }
-  if (session.parts) {
-    await sendParts(http, input, session.parts);
-  } else {
-    const { method, url, headers } = session;
-    await http.putBytes(url, file, { method, headers, mimeType: input.mimeType, signal });
-    input.onProgress?.(1);
+  let arrived = false;
+  try {
+    if (session.parts) {
+      await sendParts(http, input, session.parts);
+    } else {
+      const { method, url, headers } = session;
+      await http.putBytes(url, file, { method, headers, mimeType: input.mimeType, signal });
+      input.onProgress?.(1);
+    }
+    arrived = true;
+    return await complete(http, session.completeUrl, workspaceId, signal);
+  } catch (error) {
+    // A file keeps its room until it is given up. One that arrived may still pass its check.
+    if (!arrived || signal?.aborted) {
+      await http.post(session.abortUrl, { workspace_id: workspaceId }).catch(() => undefined);
+    }
+    throw error;
   }
-  return complete(http, session.completeUrl, workspaceId, signal);
 }
 
 function sessionRequest(input: UploadMediaInput): MediaUploadRequest {
@@ -104,7 +114,7 @@ function sessionRequest(input: UploadMediaInput): MediaUploadRequest {
 /** Checks the server's plan before the first byte leaves. */
 function readSession(http: HttpClient, answer: unknown, total: number): Session | "deduped" {
   const { text, count, address } = reader(http, answer);
-  text("media_id");
+  const mediaId = text("media_id");
   const { deduped } = answer as { deduped?: unknown };
   if (typeof deduped !== "boolean") throw unusable("deduped");
   if (deduped) {
@@ -118,6 +128,7 @@ function readSession(http: HttpClient, answer: unknown, total: number): Session 
     url,
     headers: headersIn((answer as { upload: object }).upload),
     completeUrl: address("complete_url"),
+    abortUrl: `/media/upload-session/${encodeURIComponent(mediaId)}/abort`,
   };
   if (valueAt(answer, "upload.mode") !== "multipart") return session;
   const parts: PartPlan = {
@@ -125,7 +136,6 @@ function readSession(http: HttpClient, answer: unknown, total: number): Session 
     count: count("upload.multipart.part_count"),
     perRequest: count("upload.multipart.max_parts_per_request"),
     signUrl: address("upload.multipart.parts_url"),
-    abortUrl: address("upload.multipart.abort_url"),
   };
   // Parts that do not add up to the file would leave out its end.
   if (Math.ceil(total / parts.size) !== parts.count) throw unusable("upload.multipart.part_count");
@@ -220,9 +230,7 @@ async function sendParts(http: HttpClient, input: UploadMediaInput, plan: PartPl
   };
   await Promise.allSettled(Array.from({ length: PARTS_AT_ONCE }, work));
   input.signal?.removeEventListener("abort", leave);
-  if (!signal.aborted) return;
-  await http.post(plan.abortUrl, { workspace_id: workspaceId }).catch(() => undefined);
-  throw signal.reason;
+  signal.throwIfAborted();
 }
 
 /** Says that the file has arrived. Repeating this is safe, unlike other writes. */

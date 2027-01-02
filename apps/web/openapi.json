@@ -2108,6 +2108,258 @@
 				"required": ["redirect_url"],
 				"type": "object"
 			},
+			"Automation": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/Automation.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"as_draft": {
+						"description": "The post waits as a draft instead of going out",
+						"type": "boolean"
+					},
+					"created_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"id": {
+						"type": "string"
+					},
+					"kind": {
+						"description": "comment_words answers comments that hold one of the words; post_likes acts once a post has the likes; new_video brings a video that was published at the network itself to other channels",
+						"enum": ["comment_words", "post_likes", "new_video"],
+						"type": "string"
+					},
+					"last_run_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"likes": {
+						"format": "int64",
+						"type": "integer"
+					},
+					"message": {
+						"description": "The public answer, or the comment under the post",
+						"type": "string"
+					},
+					"private_message": {
+						"description": "The message only the author of the comment gets",
+						"type": "string"
+					},
+					"problem": {
+						"description": "Why it does nothing at the moment. person: whoever saved it last may not edit this Workspace any more; channel: the channel is not connected, or its network no longer allows this",
+						"enum": ["person", "channel"],
+						"type": "string"
+					},
+					"repost": {
+						"type": "boolean"
+					},
+					"runs": {
+						"description": "How often it acted",
+						"format": "int64",
+						"type": "integer"
+					},
+					"social_account_id": {
+						"type": "string"
+					},
+					"switched_on_at": {
+						"description": "Only comments and posts after this are looked at",
+						"format": "date-time",
+						"type": "string"
+					},
+					"target_account_ids": {
+						"description": "The channels a new video goes to as well",
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"updated_at": {
+						"format": "date-time",
+						"type": "string"
+					},
+					"words": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array"
+					},
+					"workspace_id": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"id",
+					"workspace_id",
+					"social_account_id",
+					"kind",
+					"enabled",
+					"switched_on_at",
+					"words",
+					"message",
+					"private_message",
+					"likes",
+					"repost",
+					"target_account_ids",
+					"as_draft",
+					"created_at",
+					"updated_at",
+					"runs"
+				],
+				"type": "object"
+			},
+			"AutomationChannel": {
+				"additionalProperties": false,
+				"properties": {
+					"comment_words": {
+						"description": "It can answer comments that hold certain words",
+						"type": "boolean"
+					},
+					"message_limit": {
+						"description": "Characters of a comment",
+						"format": "int64",
+						"type": "integer"
+					},
+					"new_videos": {
+						"description": "Videos published there can go to other channels as well",
+						"type": "boolean"
+					},
+					"post_likes": {
+						"description": "It can comment under its own post once that has enough likes",
+						"type": "boolean"
+					},
+					"private_message": {
+						"description": "It can also send the author a message only they read",
+						"type": "boolean"
+					},
+					"repost": {
+						"description": "It can repost the post as well",
+						"type": "boolean"
+					},
+					"social_account_id": {
+						"type": "string"
+					},
+					"takes_videos": {
+						"description": "Videos published on another channel can go here",
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"social_account_id",
+					"comment_words",
+					"private_message",
+					"post_likes",
+					"repost",
+					"new_videos",
+					"takes_videos",
+					"message_limit"
+				],
+				"type": "object"
+			},
+			"AutomationFields": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/AutomationFields.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"as_draft": {
+						"description": "new_video: keep the post as a draft instead of publishing it",
+						"type": "boolean"
+					},
+					"enabled": {
+						"type": "boolean"
+					},
+					"kind": {
+						"enum": ["comment_words", "post_likes", "new_video"],
+						"type": "string"
+					},
+					"likes": {
+						"description": "post_likes: the number a post has to reach",
+						"format": "int64",
+						"minimum": 0,
+						"type": "integer"
+					},
+					"message": {
+						"description": "The public answer to the comment, or the comment under the post. {name} in an answer becomes the name of its author",
+						"maxLength": 2000,
+						"type": "string"
+					},
+					"private_message": {
+						"description": "comment_words: a message only the author of the comment gets, on channels with private_message",
+						"maxLength": 1000,
+						"type": "string"
+					},
+					"repost": {
+						"description": "post_likes: repost the post, on channels with repost",
+						"type": "boolean"
+					},
+					"social_account_id": {
+						"minLength": 1,
+						"type": "string"
+					},
+					"target_account_ids": {
+						"description": "new_video: the channels the video goes to, from those with takes_videos",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 20,
+						"type": ["array", "null"]
+					},
+					"words": {
+						"description": "comment_words: a comment with any of them is answered. Case does not matter, and a word counts only when it stands by itself",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 10,
+						"type": ["array", "null"]
+					},
+					"workspace_id": {
+						"minLength": 1,
+						"type": "string"
+					}
+				},
+				"required": ["workspace_id", "social_account_id", "kind", "enabled"],
+				"type": "object"
+			},
+			"AutomationList": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/AutomationList.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"automations": {
+						"description": "The oldest first",
+						"items": {
+							"$ref": "#/components/schemas/Automation"
+						},
+						"type": "array"
+					},
+					"channels": {
+						"description": "The channels that can do something by themselves",
+						"items": {
+							"$ref": "#/components/schemas/AutomationChannel"
+						},
+						"type": "array"
+					}
+				},
+				"required": ["automations", "channels"],
+				"type": "object"
+			},
 			"BalanceChange": {
 				"additionalProperties": false,
 				"properties": {
@@ -2635,6 +2887,11 @@
 					"plan": {
 						"description": "essentials is Pro, team is Max, agency is Ultra",
 						"enum": ["essentials", "team", "agency"],
+						"type": "string"
+					},
+					"starts_at": {
+						"description": "When the preview said the new plan starts, if it waits for the end of the paid period. The change is refused when it would start at another time by now.",
+						"format": "date-time",
 						"type": "string"
 					}
 				},
@@ -5144,10 +5401,19 @@
 					"author_avatar_url": {
 						"type": "string"
 					},
+					"author_earlier": {
+						"description": "How many comments of this person on this channel came before this one, as far as PostMovo has read. Missing on networks that do not want people followed",
+						"format": "int64",
+						"type": "integer"
+					},
 					"author_handle": {
 						"type": "string"
 					},
 					"author_name": {
+						"type": "string"
+					},
+					"author_note": {
+						"description": "What the Workspace wrote down about this person. Only its members see it",
 						"type": "string"
 					},
 					"author_remote_id": {
@@ -5172,7 +5438,14 @@
 					"can_like": {
 						"type": "boolean"
 					},
+					"can_note_author": {
+						"type": "boolean"
+					},
 					"can_reply": {
+						"type": "boolean"
+					},
+					"can_translate": {
+						"description": "The comment can be read in another language with POST /engagement/{item_id}/translation",
 						"type": "boolean"
 					},
 					"can_unhide": {
@@ -5237,6 +5510,11 @@
 					},
 					"prepared_reply_by": {
 						"description": "Name of the app that wrote prepared_reply, if it has one",
+						"type": "string"
+					},
+					"private_message_at": {
+						"description": "When an automation sent the author a private message about this comment",
+						"format": "date-time",
 						"type": "string"
 					},
 					"provider_post_url": {
@@ -7411,6 +7689,11 @@
 					"max_video_aspect_ratio": {
 						"type": "string"
 					},
+					"max_video_width": {
+						"description": "Widest video the network documents; a wider one gets a warning",
+						"format": "int64",
+						"type": "integer"
+					},
 					"max_width": {
 						"format": "int64",
 						"type": "integer"
@@ -8360,6 +8643,52 @@
 				"required": ["supported", "reconnect_required"],
 				"type": "object"
 			},
+			"NetworkEditBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/NetworkEditBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"part": {
+						"default": 1,
+						"description": "Which post of a thread, counted from 1",
+						"format": "int64",
+						"minimum": 1,
+						"type": "integer"
+					},
+					"text": {
+						"description": "The whole new text. Pictures, videos and tags stay.",
+						"maxLength": 100000,
+						"type": "string"
+					},
+					"title": {
+						"description": "New title on WordPress, DEV and Tumblr; left out, it stays",
+						"maxLength": 500,
+						"type": "string"
+					}
+				},
+				"required": ["text"],
+				"type": "object"
+			},
+			"NetworkTextEditResponse": {
+				"additionalProperties": false,
+				"properties": {
+					"text": {
+						"description": "PostMovo can change the text of the post on this network",
+						"type": "boolean"
+					},
+					"title": {
+						"description": "PostMovo can change its title as well",
+						"type": "boolean"
+					}
+				},
+				"required": ["text", "title"],
+				"type": "object"
+			},
 			"NextAvailableSlotOutputBody": {
 				"additionalProperties": false,
 				"properties": {
@@ -8384,6 +8713,27 @@
 					}
 				},
 				"required": ["slot_time", "message"],
+				"type": "object"
+			},
+			"NoteEngagementAuthorInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/NoteEngagementAuthorInputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"note": {
+						"maxLength": 1000,
+						"type": "string"
+					},
+					"workspace_id": {
+						"type": "string"
+					}
+				},
+				"required": ["workspace_id", "note"],
 				"type": "object"
 			},
 			"NoticeLink": {
@@ -8715,6 +9065,43 @@
 					"publication_total",
 					"content_total"
 				],
+				"type": "object"
+			},
+			"PaidPlanPreviewOutputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/PaidPlanPreviewOutputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"billing_cycle": {
+						"enum": ["monthly", "yearly"],
+						"type": "string"
+					},
+					"currency": {
+						"description": "ISO 4217 code",
+						"type": "string"
+					},
+					"plan": {
+						"description": "essentials is Pro, team is Max, agency is Ultra",
+						"enum": ["essentials", "team", "agency"],
+						"type": "string"
+					},
+					"renewal": {
+						"description": "Each later payment, in the currency's smallest unit, tax included",
+						"format": "int64",
+						"type": "integer"
+					},
+					"total": {
+						"description": "The first month or year, in the currency's smallest unit, tax included",
+						"format": "int64",
+						"type": "integer"
+					}
+				},
+				"required": ["currency", "total", "renewal", "plan", "billing_cycle"],
 				"type": "object"
 			},
 			"PasskeyCeremonyOutputBody": {
@@ -9150,11 +9537,6 @@
 					"currency": {
 						"description": "ISO 4217 code",
 						"type": "string"
-					},
-					"renewal": {
-						"description": "Each later payment of a plan, tax included",
-						"format": "int64",
-						"type": "integer"
 					},
 					"total": {
 						"description": "In the currency's smallest unit, tax included",
@@ -12102,6 +12484,10 @@
 						"minLength": 12,
 						"type": "string"
 					},
+					"tips_by_email": {
+						"description": "Whether the person asks for tips and offers by email",
+						"type": "boolean"
+					},
 					"username": {
 						"description": "Unique name others see. Without one PostMovo makes it from the address.",
 						"maxLength": 30,
@@ -12431,6 +12817,10 @@
 					},
 					"target_key": {
 						"type": "string"
+					},
+					"text_edit": {
+						"$ref": "#/components/schemas/NetworkTextEditResponse",
+						"description": "Published destinations only: what PostMovo can change on the post on its network; left out where nothing can be"
 					},
 					"title": {
 						"type": "string"
@@ -13602,6 +13992,7 @@
 						"type": "string"
 					},
 					"body": {
+						"description": "The text. {name} becomes the name of the person who is answered.",
 						"maxLength": 2000,
 						"minLength": 1,
 						"type": "string"
@@ -14674,14 +15065,23 @@
 						"readOnly": true,
 						"type": "string"
 					},
+					"billing_cycle": {
+						"enum": ["monthly", "yearly"],
+						"type": "string"
+					},
+					"plan": {
+						"description": "essentials is Pro, team is Max, agency is Ultra",
+						"enum": ["essentials", "team", "agency"],
+						"type": "string"
+					},
 					"total": {
-						"description": "What the preview said it costs. Nothing is charged when it costs something else by now.",
+						"description": "What the preview said it costs. Nothing is charged when the plan or the amount is another one by now.",
 						"format": "int64",
 						"minimum": 0,
 						"type": "integer"
 					}
 				},
-				"required": ["total"],
+				"required": ["total", "plan", "billing_cycle"],
 				"type": "object"
 			},
 			"SuggestScheduleInputBody": {
@@ -15018,6 +15418,47 @@
 					}
 				},
 				"required": ["required"],
+				"type": "object"
+			},
+			"TipsByEmail": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/TipsByEmail.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"enabled": {
+						"description": "Whether PostMovo may send you tips and offers by email",
+						"type": "boolean"
+					}
+				},
+				"required": ["enabled"],
+				"type": "object"
+			},
+			"TipsChoice": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/TipsChoice.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"enabled": {
+						"description": "Whether PostMovo may send you tips and offers by email",
+						"type": "boolean"
+					},
+					"place": {
+						"description": "Where the person was asked. Kept with their yes.",
+						"enum": ["sign_up", "settings"],
+						"type": "string"
+					}
+				},
+				"required": ["enabled"],
 				"type": "object"
 			},
 			"TopicDefinition": {
@@ -15490,6 +15931,50 @@
 					}
 				},
 				"required": ["revision", "status", "destination"],
+				"type": "object"
+			},
+			"TranslateEngagementInputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/TranslateEngagementInputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"language": {
+						"description": "Tag of the language to read the comment in, such as en or zh-Hant",
+						"maxLength": 35,
+						"minLength": 2,
+						"type": "string"
+					},
+					"workspace_id": {
+						"type": "string"
+					}
+				},
+				"required": ["workspace_id", "language"],
+				"type": "object"
+			},
+			"TranslateEngagementOutputBody": {
+				"additionalProperties": false,
+				"properties": {
+					"$schema": {
+						"description": "A URL to the JSON Schema for this object.",
+						"examples": ["https://example.com/api/v1/schemas/TranslateEngagementOutputBody.json"],
+						"format": "uri",
+						"readOnly": true,
+						"type": "string"
+					},
+					"language": {
+						"description": "Tag of the language the comment is written in; empty when it is not clear",
+						"type": "string"
+					},
+					"text": {
+						"type": "string"
+					}
+				},
+				"required": ["text", "language"],
 				"type": "object"
 			},
 			"TrendSeries": {
@@ -25220,6 +25705,332 @@
 				"tags": ["Auth"]
 			}
 		},
+		"/automations": {
+			"get": {
+				"operationId": "list-automations",
+				"parameters": [
+					{
+						"explode": false,
+						"in": "query",
+						"name": "workspace_id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AutomationList"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "List what the Workspace's channels do by themselves",
+				"tags": ["Automations"]
+			},
+			"post": {
+				"description": "comment_words answers new comments that hold one of the words, once for each person and post. post_likes comments under a post, or reposts it, once it has the likes; only posts published after the automation was switched on count. new_video brings a video that somebody published at the network itself to other channels; it is looked for every half hour. channels of the list names what each channel can do.",
+				"operationId": "create-automation",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AutomationFields"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Automation"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "Make an automation",
+				"tags": ["Automations"]
+			}
+		},
+		"/automations/{id}": {
+			"delete": {
+				"operationId": "delete-automation",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"explode": false,
+						"in": "query",
+						"name": "workspace_id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "Delete an automation",
+				"tags": ["Automations"]
+			},
+			"put": {
+				"operationId": "update-automation",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AutomationFields"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Automation"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"summary": "Change an automation, or switch it on or off",
+				"tags": ["Automations"]
+			}
+		},
 		"/capabilities": {
 			"get": {
 				"operationId": "list-capabilities",
@@ -26779,6 +27590,169 @@
 					}
 				},
 				"summary": "Queue a reply or moderation action",
+				"tags": ["Engagement"]
+			}
+		},
+		"/engagement/{item_id}/author-note": {
+			"put": {
+				"description": "The note stands beside everything this person writes on the same channel, and only the Workspace sees it. An empty one takes it away. Items with can_note_author take one.",
+				"operationId": "note-engagement-author",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "item_id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NoteEngagementAuthorInputBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"204": {
+						"description": "No Content"
+					},
+					"default": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Error"
+					}
+				},
+				"summary": "Write a note about who wrote an item",
+				"tags": ["Engagement"]
+			}
+		},
+		"/engagement/{item_id}/translation": {
+			"post": {
+				"description": "Answers with the comment in the language of whoever reads it, and saves nothing. Comments with can_translate offer it.",
+				"operationId": "translate-engagement",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "item_id",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TranslateEngagementInputBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TranslateEngagementOutputBody"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Too Many Requests"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Gateway"
+					},
+					"503": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Service Unavailable"
+					}
+				},
+				"summary": "Translate a stored comment",
 				"tags": ["Engagement"]
 			}
 		},
@@ -32959,6 +33933,28 @@
 						}
 					},
 					{
+						"description": "Comma-separated channels, at most 100: posts that go to any of them",
+						"explode": false,
+						"in": "query",
+						"name": "account_ids",
+						"schema": {
+							"description": "Comma-separated channels, at most 100: posts that go to any of them",
+							"maxLength": 8000,
+							"type": "string"
+						}
+					},
+					{
+						"description": "Comma-separated tags, at most 50: posts that carry any of them",
+						"explode": false,
+						"in": "query",
+						"name": "tag_ids",
+						"schema": {
+							"description": "Comma-separated tags, at most 50: posts that carry any of them",
+							"maxLength": 4000,
+							"type": "string"
+						}
+					},
+					{
 						"description": "Case-insensitive title or source-text search",
 						"explode": false,
 						"in": "query",
@@ -33676,6 +34672,16 @@
 						"required": true,
 						"schema": {
 							"description": "YouTube channel the video goes to",
+							"type": "string"
+						}
+					},
+					{
+						"description": "Which of the post's videos on this channel, when it has several there",
+						"explode": false,
+						"in": "query",
+						"name": "target_key",
+						"schema": {
+							"description": "Which of the post's videos on this channel, when it has several there",
 							"type": "string"
 						}
 					}
@@ -34615,6 +35621,138 @@
 					}
 				},
 				"summary": "Pin or unpin a published post",
+				"tags": ["Publications"]
+			}
+		},
+		"/publications/{id}/renditions/{account_id}/published-text": {
+			"put": {
+				"description": "Changes the text of a post on its network, and then in PostMovo. Works on Mastodon, Discord, Telegram, WordPress, DEV and Tumblr; text_edit of a destination says so. Answers once the network has the new text. A post with a poll can't be changed.",
+				"operationId": "edit-published-rendition",
+				"parameters": [
+					{
+						"description": "Publication ID",
+						"in": "path",
+						"name": "id",
+						"required": true,
+						"schema": {
+							"description": "Publication ID",
+							"type": "string"
+						}
+					},
+					{
+						"description": "Destination account ID",
+						"in": "path",
+						"name": "account_id",
+						"required": true,
+						"schema": {
+							"description": "Destination account ID",
+							"type": "string"
+						}
+					},
+					{
+						"description": "Exact provider subdestination key; required when the account has multiple targets",
+						"explode": false,
+						"in": "query",
+						"name": "target_key",
+						"schema": {
+							"description": "Exact provider subdestination key; required when the account has multiple targets",
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/NetworkEditBody"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PublicationResponse"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Request"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Forbidden"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Conflict"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Bad Gateway"
+					}
+				},
+				"summary": "Change the text of a published post",
 				"tags": ["Publications"]
 			}
 		},
@@ -38208,6 +39346,129 @@
 				"security": [],
 				"summary": "Get browser analytics configuration",
 				"tags": ["System"]
+			}
+		},
+		"/tips-by-email": {
+			"get": {
+				"operationId": "get-tips-by-email",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TipsByEmail"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"default": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Error"
+					}
+				},
+				"summary": "Read whether you get tips and offers by email",
+				"tags": ["Notifications"]
+			},
+			"put": {
+				"operationId": "update-tips-by-email",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/TipsChoice"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/TipsByEmail"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"default": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Error"
+					}
+				},
+				"summary": "Choose whether you get tips and offers by email",
+				"tags": ["Notifications"]
+			}
+		},
+		"/tips-by-email/stop/{mail}": {
+			"post": {
+				"description": "Mail programs ask this when somebody presses their own unsubscribe button (RFC 8058).",
+				"operationId": "stop-tips-by-email",
+				"parameters": [
+					{
+						"description": "The code in the link of the email",
+						"in": "path",
+						"name": "mail",
+						"required": true,
+						"schema": {
+							"description": "The code in the link of the email",
+							"maxLength": 64,
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Not Found"
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Unprocessable Entity"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErrorModel"
+								}
+							}
+						},
+						"description": "Internal Server Error"
+					}
+				},
+				"security": [],
+				"summary": "Stop tips and offers by email, from one of these emails and without signing in",
+				"tags": ["Notifications"]
 			}
 		},
 		"/version": {
@@ -42577,7 +43838,7 @@
 		},
 		"/workspaces/{id}/plan/start/preview": {
 			"post": {
-				"description": "What the first month or year costs the organization.",
+				"description": "Which plan is paid for, and what its first month or year costs the organization.",
 				"operationId": "preview-paid-plan",
 				"parameters": [
 					{
@@ -42596,7 +43857,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/PlanCostOutputBody"
+									"$ref": "#/components/schemas/PaidPlanPreviewOutputBody"
 								}
 							}
 						},

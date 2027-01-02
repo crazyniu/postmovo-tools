@@ -77,8 +77,15 @@ export interface EngagementItem {
   archived_at?: string;
   attachments: EngagementAttachment[] | null;
   author_avatar_url: string;
+  /**
+   * How many comments of this person on this channel came before this one, as far as PostMovo has
+   * read. Missing on networks that do not want people followed
+   */
+  author_earlier?: number;
   author_handle: string;
   author_name: string;
+  /** What the Workspace wrote down about this person. Only its members see it */
+  author_note?: string;
   author_remote_id: string;
   body: string;
   /** The action comment writes a new comment on this item's post */
@@ -87,7 +94,10 @@ export interface EngagementItem {
   can_delete_reply?: boolean;
   can_hide: boolean;
   can_like: boolean;
+  can_note_author?: boolean;
   can_reply: boolean;
+  /** The comment can be read in another language with POST /engagement/{item_id}/translation */
+  can_translate?: boolean;
   /** The comment is hidden and the network can show it again */
   can_unhide?: boolean;
   can_unlike: boolean;
@@ -113,6 +123,8 @@ export interface EngagementItem {
   prepared_reply?: string;
   /** Name of the app that wrote prepared_reply, if it has one */
   prepared_reply_by?: string;
+  /** When an automation sent the author a private message about this comment */
+  private_message_at?: string;
   provider_post_url?: string;
   publication_excerpt?: string;
   publication_id?: string;
@@ -587,6 +599,13 @@ export interface NetworkDeletion {
   unsupported_reason?: string;
 }
 
+interface NetworkTextEditResponse {
+  /** PostMovo can change the text of the post on this network */
+  text: boolean;
+  /** PostMovo can change its title as well */
+  title: boolean;
+}
+
 export interface Post {
   actual_run_at?: string;
   audience?: string;
@@ -753,6 +772,11 @@ export interface PostVariant {
   social_account_id: string;
   status: PostVariantStatus;
   target_key: string;
+  /**
+   * Published destinations only: what PostMovo can change on the post on its network; left out
+   * where nothing can be
+   */
+  text_edit?: NetworkTextEditResponse;
   title: string;
 }
 

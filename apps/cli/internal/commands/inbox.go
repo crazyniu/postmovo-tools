@@ -20,7 +20,7 @@ func inboxCommand() *cobra.Command {
 		Use: "inbox", Short: "Read and answer comments, mentions and reviews",
 		Long: "Read and answer comments, mentions and reviews. Every answer is JSON.",
 	}
-	cmd.AddCommand(inboxListCommand(), inboxGetCommand(), inboxRefreshCommand(), inboxMarkReadCommand(), inboxStateCommand(), inboxActCommand())
+	cmd.AddCommand(inboxListCommand(), inboxGetCommand(), inboxRefreshCommand(), inboxMarkReadCommand(), inboxStateCommand(), inboxNoteCommand(), inboxActCommand())
 	return cmd
 }
 
@@ -186,6 +186,26 @@ func inboxStateCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&read, "read", false, "mark as read; --read=false marks as unread")
 	cmd.Flags().BoolVar(&archived, "archived", false, "archive; --archived=false brings back")
 	return cmd
+}
+
+func inboxNoteCommand() *cobra.Command {
+	return &cobra.Command{
+		Use: "note <item-id> <text>", Short: "Write a note about the person behind an item", Args: cobra.ExactArgs(2),
+		Long:    "Write a note about the person behind an item. It stands beside everything this person writes on the same account, and only the workspace sees it. An empty text removes it.",
+		Example: "postmovo inbox note item-1 \"Asked for the blue one\"\npostmovo inbox note item-1 \"\"",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, client, workspaceID, err := signedInWorkspace(cmd)
+			if err != nil {
+				return err
+			}
+			raw, _, err := api.Call[struct{}](cmd.Context(), client, http.MethodPut, "/engagement/"+url.PathEscape(args[0])+"/author-note", nil,
+				map[string]any{"workspace_id": workspaceID, "note": args[1]})
+			if err != nil {
+				return err
+			}
+			return printInbox(cfg, raw)
+		},
+	}
 }
 
 func inboxActCommand() *cobra.Command {

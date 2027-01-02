@@ -108,6 +108,18 @@ describe("the key of a write", () => {
     expect(second.sent[1]?.body).toEqual({ expected_revision: 5 });
   });
 
+  test("of a person brings every workspace the revision of its own post", async () => {
+    const parameters = ["ws", "other"].map((workspaceId) =>
+      action("post.publishNow", { expectedRevision: 0, workspaceId, idempotencyKey: "event-7" }),
+    );
+    const other = { body: { id: "p2", workspace_id: "other", revision: 9 } };
+    const { sent } = await execute({ parameters, answers: [...answer(4), other, { body: {} }] });
+    expect([sent[1]?.body, sent[3]?.body]).toEqual([
+      { expected_revision: 4 },
+      { expected_revision: 9 },
+    ]);
+  });
+
   test("is another one for each item, round of a loop and node", async () => {
     const memory = {};
     const parameters = action("post.create", { sourceText: "Hello" });

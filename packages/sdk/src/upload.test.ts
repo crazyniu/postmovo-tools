@@ -136,7 +136,6 @@ describe("a file in one piece", () => {
       multipart(4, 3, { part_count: 2 }),
       multipart(4, 3, { max_parts_per_request: null }),
       multipart(4, 3, { parts_url: "https://other.example/parts" }),
-      multipart(4, 3, { abort_url: undefined }),
     ];
     for (const plan of plans) {
       const { client, sent } = fakeServer([json(plan)]);
@@ -239,6 +238,24 @@ describe("a file in parts", () => {
     expect(error).toBe(reason);
     expect(last(sent)).toBe(`${SESSION}/m1/abort`);
   });
+});
+
+it("gives the room of one piece back that did not arrive or is not waited for", async () => {
+  const pending = json({ id: "m1" }, 202, {});
+  for (const answers of [
+    [json(session()), json({ detail: "Too large" }, 413)],
+    [json(session()), ok(), pending],
+  ]) {
+    const stop = new AbortController();
+    const { client, sent } = fakeServer((request) => {
+      if (request.path.endsWith("/abort")) return new Response(null, { status: 204 });
+      if (request.path === complete) setTimeout(() => stop.abort("stopped"), 10);
+      return answers.shift()!;
+    });
+    const { error } = await settled(upload(client(), { signal: stop.signal }));
+    expect(error).toBeDefined();
+    expect(last(sent)).toBe(`${SESSION}/m1/abort`);
+  }
 });
 
 it("a stopped upload sends nothing more", async () => {

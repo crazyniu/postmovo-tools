@@ -160,12 +160,18 @@ func (c postChange) over(post *api.Publication) map[string]any {
 		}
 	}
 	if c.accounts != nil {
+		_, moved := c.fields["scheduled_at"]
+		_, unplanned := c.fields["clear_schedule"]
 		versions := []api.NewRendition{}
 		for _, accountID := range c.accounts {
 			before := len(versions)
 			for _, version := range post.Renditions {
 				if version.SocialAccountID == accountID {
-					versions = append(versions, authoredVersion(version, post))
+					kept := authoredVersion(version, post)
+					if moved || unplanned {
+						kept.ScheduleOverride = "" // A new time of the post holds for every channel.
+					}
+					versions = append(versions, kept)
 				}
 			}
 			if len(versions) == before {

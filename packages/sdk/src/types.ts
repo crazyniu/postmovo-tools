@@ -33,6 +33,10 @@ export interface ListPostsQuery {
   activity_bucket?: "scheduled" | "published" | "failed" | "draft" | undefined;
   content_profile?: ContentProfile | undefined;
   platform?: string | undefined;
+  /** Posts that go to any of these channels, 100 at most. */
+  account_ids?: readonly string[] | undefined;
+  /** Posts with any of these tags, 50 at most. */
+  tag_ids?: readonly string[] | undefined;
   /** RFC 3339 time. */
   calendar_from?: string | undefined;
   /** RFC 3339 time. */

@@ -81,8 +81,10 @@ async function runAction(context: IExecuteFunctions, index: number): Promise<unk
   const changesPost = action.keyed && action.fields.some(({ name }) => name === "postId");
   const post = changesPost ? await chosenPost(context, origin, read) : undefined;
   const revisions = revisionsOf(context);
+  // A person's own key may come again for another workspace or another action.
+  const sent = JSON.stringify([picked(read("workspaceId", "")), resource, action.operation, key]);
   if (body && post && "expected_revision" in body) {
-    body.expected_revision ||= revisions[`${key}`] ??= post.revision;
+    body.expected_revision ||= revisions[sent] ??= post.revision;
   }
   if (resource === "trackedLink" && action.operation === "create") {
     request.body = { request_id: key, links: [body as IDataObject] };
@@ -93,7 +95,7 @@ async function runAction(context: IExecuteFunctions, index: number): Promise<unk
   const mayRepeat = action.method === "GET" || Boolean(action.keyed ?? action.harmless);
   const answer = await send(context, options, mayRepeat).catch((error: NodeApiError) => {
     // Somebody changed the post in between, so the next try has to read it anew.
-    if (error.httpCode === "409") delete revisions[`${key}`];
+    if (error.httpCode === "409") delete revisions[sent];
     throw error;
   });
   if (file) return [await finishUpload(context, origin, answer, file, body?.workspace_id)];

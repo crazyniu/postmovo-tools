@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -34,6 +35,17 @@ func TestChangingTheChannelsKeepsWhatWasWrittenForThem(t *testing.T) {
 		`{"body_override":"","media":[{"alt_text":"B","media_id":"m2","role":"attachment"}],"media_inherited":false,"publication_segment_id":"s1","settings":{"embed":1},"source_overrides":[{"publication_segment_id":"s1","text":""}]},`+
 		`{"media_inherited":true,"publication_segment_id":"s2"},`+
 		`{"body_override":"Drei","media_inherited":true,"publication_segment_id":"s3"}],"settings":{"tts":true},"social_account_id":"acc-1","target_key":"general"}]}`)
+}
+
+func TestANewTimeOfThePostHoldsForTheChannelsNamedWithIt(t *testing.T) {
+	post := `{"id":"post-1","workspace_id":"ws-1","revision":4,"renditions":[{"social_account_id":"acc-1","schedule_override":"2030-01-01T10:00:00Z","segments":[]}]}`
+	server := newCommandServer(t, map[string]string{"GET /publications/post-1": post, "PUT /publications/post-1": `{"id":"post-1"}`})
+	for _, at := range []string{"2030-02-01T10:00:00Z", "draft"} {
+		server.mustRun(t, "post", "update", "post-1", "--accounts", "news", "--schedule", at)
+		if body := fmt.Sprint(server.writes[len(server.writes)-1].body); strings.Contains(body, "schedule_override") {
+			t.Errorf("--schedule %s keeps the old time of a channel: %s", at, body)
+		}
+	}
 }
 
 func TestChangingTheFilesKeepsTheOtherBlocks(t *testing.T) {

@@ -144,6 +144,28 @@ func TestTheAgreedVersionGoesWithEveryLaterMessage(t *testing.T) {
 	}
 }
 
+// Since 2026-07-28 a server refuses a message whose headers do not say what the message says.
+func TestAMessageThatNamesItsVersionRepeatsItselfInTheHeaders(t *testing.T) {
+	const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}`
+	for message, want := range map[string][]string{
+		`{"id":1,"method":"tools/list","params":{` + meta + `}}`:                                {"2026-07-28", "tools/list", ""},
+		`{"id":1,"method":"tools/call","params":{"name":"list_posts",` + meta + `}}`:            {"2026-07-28", "tools/call", "list_posts"},
+		`{"id":1,"method":"resources/read","params":{"uri":"ui://postmovo/plan",` + meta + `}}`: {"2026-07-28", "resources/read", "ui://postmovo/plan"},
+		`{"id":1,"method":"tools/call","params":{"name":"grüße",` + meta + `}}`:                 {"2026-07-28", "tools/call", "=?base64?Z3LDvMOfZQ==?="},
+		`{"id":1,"method":"tools/call","params":{"name":"list_posts"}}`:                         {"", "", ""},
+	} {
+		_, err := carry(t, message+"\n", func(w http.ResponseWriter, r *http.Request) {
+			if got := []string{r.Header.Get("MCP-Protocol-Version"), r.Header.Get("Mcp-Method"), r.Header.Get("Mcp-Name")}; !slices.Equal(got, want) {
+				t.Errorf("%s: headers = %q", message, got)
+			}
+			echo(w, r)
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // A person cancels a long tool while it works.
 func TestALongRequestDoesNotHoldUpTheNextMessage(t *testing.T) {
 	canceled := make(chan struct{})

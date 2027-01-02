@@ -35,7 +35,7 @@ func Root(version string) *cobra.Command {
 	root.AddCommand(
 		authCommand(), instanceCommand(), doctorCommand(), workspaceCommand(), accountCommand(), providerCommand(),
 		postCommand(), threadCommand(), scheduleCommand(), queueCommand(), approvalCommand(), mediaCommand(),
-		tagCommand(), templateCommand(), snippetCommand(), savedReplyCommand(), feedCommand(), inboxCommand(), linkCommand(),
+		tagCommand(), templateCommand(), snippetCommand(), savedReplyCommand(), feedCommand(), inboxCommand(), automationCommand(), linkCommand(),
 		analyticsCommand(), webhookCommand(), discordCommand(), jobsCommand(), usageCommand(), aPICommand(),
 		completionCommand(), versionCommand(),
 	)

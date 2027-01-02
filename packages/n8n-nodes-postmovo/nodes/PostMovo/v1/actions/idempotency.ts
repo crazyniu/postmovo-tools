@@ -15,7 +15,7 @@ export function runName(context: RunContext): string {
 }
 
 /**
- * The revisions that requests without one were sent with, by their keys. A second try has
+ * The revisions that requests without one were sent with, by workspace, action and key. A second try has
  * to send the same: after a first one that went through, the post has a newer revision,
  * and PostMovo refuses a known key with another request.
  */

@@ -239,6 +239,17 @@ func TestDeletingAPublishedPostNeedsAYes(t *testing.T) {
 	mustContain(t, output, "deleting")
 }
 
+func TestAPublishedTextIsChangedAfterAYes(t *testing.T) {
+	server := newCommandServer(t, map[string]string{"PUT /publications/post-1/renditions/acc-1/published-text": `{"id":"post-1"}`})
+	if _, err := server.run(t, "--json", "post", "edit-published", "post-1", "news", "--content", "New"); err == nil || len(server.writes) != 0 {
+		t.Fatalf("err = %v, writes = %v", err, server.writes)
+	}
+	if _, err := server.run(t, "--yes", "post", "edit-published", "post-1", "news", "--content", "New", "--title", ""); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, fmt.Sprint(server.writes), "text:New", "title:]")
+}
+
 func TestQueueAndLibraryCommandsUseNames(t *testing.T) {
 	server := newCommandServer(t, map[string]string{
 		"GET /posting-schedules/channel-queue-counts": `{"items":[{"social_account_id":"acc-1","queued":4}]}`,

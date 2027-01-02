@@ -52,7 +52,7 @@ func TestApprovalListKeepsPostHistoryAndLegacyWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, output, "More posts wait for approval than are shown.")
+	mustContain(t, output, "More posts wait for your approval than are shown.")
 	if strings.Contains(output, "Next page") {
 		t.Fatalf("invented legacy cursor: %s", output)
 	}
